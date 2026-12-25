@@ -2987,5 +2987,467 @@ export const TARGETS = [
     "selector": "#rm_ch_create_block #avatar_div_div",
     "label": "角色创建页头像预览（参考现有主题）",
     "id": "target-498"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .avatar .avatar_text",
+    "label": "聊天头像中的文字备用显示",
+    "id": "target-499"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper",
+    "label": "消息头像与计时信息外层",
+    "id": "target-500"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper + .mes_block",
+    "label": "紧邻头像外层的消息正文区域",
+    "id": "target-501"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper .mes_timer",
+    "label": "头像外层中的消息计时器",
+    "id": "target-502"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper .mesToken",
+    "label": "头像外层中的消息 Token 显示",
+    "id": "target-503"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper .tokenCounter",
+    "label": "头像外层中的 Token 计数",
+    "id": "target-504"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper > div:last-child",
+    "label": "头像外层最后一个区块",
+    "id": "target-505"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mesAvatarWrapper > span:last-child",
+    "label": "头像外层最后一个文字项",
+    "id": "target-506"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .ch_name .mesIDDisplay",
+    "label": "角色名区域里的消息楼层编号",
+    "id": "target-507"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .ch_name > .flex-container.flex1",
+    "label": "角色名区域里的弹性排列内容",
+    "id": "target-508"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .extraMesButtons",
+    "label": "消息额外操作按钮区域",
+    "id": "target-509"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .extraMesButtons > .mes_button",
+    "label": "额外操作区里的单个消息按钮",
+    "id": "target-510"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_block .mes_edit_buttons",
+    "label": "消息正文区域里的编辑按钮组",
+    "id": "target-511"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_buttons > .extraMesButtonsHint",
+    "label": "消息操作区的更多按钮提示",
+    "id": "target-512"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_buttons > .mes_bookmark",
+    "label": "消息操作区的书签按钮",
+    "id": "target-513"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_buttons > .mes_flag",
+    "label": "消息操作区的标记按钮",
+    "id": "target-514"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_buttons > .mes_button.fa-flag",
+    "label": "消息操作区的旗标图标按钮",
+    "id": "target-515"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_buttons > .mes_button",
+    "label": "消息操作区里的单个按钮",
+    "id": "target-516"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_edit_buttons > .menu_button",
+    "label": "消息编辑菜单里的通用按钮",
+    "id": "target-517"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_edit_buttons > .mes_edit_cancel",
+    "label": "取消消息编辑按钮",
+    "id": "target-518"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_edit_buttons > .mes_edit_delete",
+    "label": "编辑菜单里的删除按钮",
+    "id": "target-519"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_edit_buttons > .mes_edit_done",
+    "label": "完成消息编辑按钮",
+    "id": "target-520"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_text i",
+    "label": "消息正文里的斜体标记",
+    "id": "target-521"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_text video",
+    "label": "消息正文里播放的视频",
+    "id": "target-522"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .name_text",
+    "label": "消息中的简化角色名文字",
+    "id": "target-523"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes .mes_name_text",
+    "label": "消息中的角色名专用文字",
+    "id": "target-524"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#chat .mes[is_user=\"true\"] .mes_text blockquote",
+    "label": "用户消息正文中的引用块",
+    "id": "target-525"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#extensions_settings2 .inline-drawer",
+    "label": "扩展设置区里的折叠面板",
+    "id": "target-526"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#extensions_settings2 .inline-drawer-content",
+    "label": "扩展设置折叠面板内容",
+    "id": "target-527"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#extensions_settings2 .inline-drawer-header",
+    "label": "扩展设置折叠面板标题",
+    "id": "target-528"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#extensions_settings2 .standoutHeader",
+    "label": "扩展设置里的突出标题",
+    "id": "target-529"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#extensions_settings .inline-drawer",
+    "label": "旧扩展设置区的折叠面板",
+    "id": "target-530"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#leftSendForm #extensionsMenuButton",
+    "label": "输入栏左侧的扩展菜单按钮",
+    "id": "target-531"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#leftSendForm #options_button",
+    "label": "输入栏左侧的选项按钮",
+    "id": "target-532"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #stscript_continue",
+    "label": "输入栏右侧的脚本继续按钮",
+    "id": "target-533"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #stscript_pause",
+    "label": "输入栏右侧的脚本暂停按钮",
+    "id": "target-534"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #stscript_stop",
+    "label": "输入栏右侧的脚本停止按钮",
+    "id": "target-535"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #mes_continue",
+    "label": "输入栏右侧的继续生成按钮",
+    "id": "target-536"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #mes_impersonate",
+    "label": "输入栏右侧的代写用户消息按钮",
+    "id": "target-537"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #mes_stop",
+    "label": "输入栏右侧的停止生成按钮",
+    "id": "target-538"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rightSendForm #send_but",
+    "label": "输入栏右侧的发送按钮",
+    "id": "target-539"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rm_ch_create_block #avatar_div_div > #avatar_load_preview",
+    "label": "角色创建页上传后的头像预览",
+    "id": "target-540"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#right-nav-panel .hotswap > .avatar.interactable.character_select",
+    "label": "角色抽屉里的快速切换头像",
+    "id": "target-541"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#rm_print_characters_block .character_select > .avatar",
+    "label": "角色卡列表中的头像容器",
+    "id": "target-542"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#user_avatar_block .avatar-container > .avatar",
+    "label": "用户人设列表中的头像容器",
+    "id": "target-543"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#persona_connections_list > .avatar.interactable",
+    "label": "人设关联列表中的头像",
+    "id": "target-544"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder .drawer-toggle .drawer-icon",
+    "label": "顶栏抽屉开关里的图标",
+    "id": "target-545"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder .drawer-toggle:has(.openIcon)",
+    "label": "顶栏当前展开的抽屉开关",
+    "id": "target-546"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #WI-SP-button .drawer-icon",
+    "label": "顶栏世界书入口图标",
+    "id": "target-547"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #advanced-formatting-button .drawer-icon",
+    "label": "顶栏高级格式入口图标",
+    "id": "target-548"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #ai-config-button .drawer-icon",
+    "label": "顶栏 AI 参数入口图标",
+    "id": "target-549"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #backgrounds-drawer-toggle .drawer-icon",
+    "label": "顶栏背景管理入口图标",
+    "id": "target-550"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #extensions-settings-button .drawer-icon",
+    "label": "顶栏扩展设置入口图标",
+    "id": "target-551"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #leftNavDrawerIcon",
+    "label": "顶栏左侧导航入口图标",
+    "id": "target-552"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #logo_block .drawer-icon",
+    "label": "顶栏 Logo 区域图标",
+    "id": "target-553"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #persona-management-button .drawer-icon",
+    "label": "顶栏人设管理入口图标",
+    "id": "target-554"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #rightNavHolder .drawer-icon",
+    "label": "顶栏角色抽屉入口图标",
+    "id": "target-555"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #rightNavDrawerIcon",
+    "label": "顶栏角色导航入口图标",
+    "id": "target-556"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #sys-settings-button .drawer-icon",
+    "label": "顶栏系统设置入口图标",
+    "id": "target-557"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #table_database_settings_drawer .drawer-icon",
+    "label": "顶栏数据库管理入口图标",
+    "id": "target-558"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #user-settings-button .drawer-icon",
+    "label": "顶栏用户设置入口图标",
+    "id": "target-559"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#top-settings-holder #API-status-top",
+    "label": "顶栏 API 连接状态显示",
+    "id": "target-560"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#sheld > #chat",
+    "label": "聊天主容器里的聊天记录区",
+    "id": "target-561"
+  },
+  {
+    "group": "参考主题中实际用到的类名",
+    "selector": "#sheld > #form_sheld",
+    "label": "聊天主容器里的输入区",
+    "id": "target-562"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": "#chat .mes:not(#_) .mes_text:not(#_) em",
+    "label": "消息正文中的强调文字",
+    "id": "target-563"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": "#chat .mes:not(#_) .mes_text:not(#_) i.italic",
+    "label": "消息正文里的斜体文字",
+    "id": "target-564"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": "#WorldInfo .world_entry",
+    "label": "世界书条目卡片",
+    "id": "target-565"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": ".mes",
+    "label": "单条聊天消息容器",
+    "id": "target-566"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": ".mes_block",
+    "label": "聊天消息内容块",
+    "id": "target-567"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": ".mes_text",
+    "label": "聊天消息正文文字区",
+    "id": "target-568"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": "#stscript_pause",
+    "label": "脚本暂停按钮",
+    "id": "target-569"
+  },
+  {
+    "group": "本地扩展样式中引用的酒馆类名",
+    "selector": "#stscript_stop",
+    "label": "脚本停止按钮",
+    "id": "target-570"
+  },
+  {
+    "group": "完整教程补充的头像相关类名",
+    "selector": ".avatar",
+    "label": "所有页面的通用头像容器",
+    "id": "target-571"
+  },
+  {
+    "group": "完整教程补充的头像相关类名",
+    "selector": "#user_avatar_block .avatar",
+    "label": "用户人设区中的头像",
+    "id": "target-572"
+  },
+  {
+    "group": "完整教程补充的头像相关类名",
+    "selector": ".avatar-container.selected",
+    "label": "当前选中的头像容器",
+    "id": "target-573"
+  },
+  {
+    "group": "完整教程补充的头像相关类名",
+    "selector": ".avatar-container .selected",
+    "label": "头像容器中带选中状态的内容",
+    "id": "target-574"
+  },
+  {
+    "group": "完整教程补充的头像相关类名",
+    "selector": ".avatar img",
+    "label": "通用头像容器内的图片",
+    "id": "target-575"
   }
 ];

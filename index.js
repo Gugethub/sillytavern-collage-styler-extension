@@ -1,6 +1,7 @@
 import { TARGETS } from './targets.js';
 import { createSidebarRunner } from './sidebar-runner.js';
 import { createWishChat } from './wish-chat.js';
+import { createVisualEditor } from './visual-editor.js';
 
 (() => {
   'use strict';
@@ -49,6 +50,7 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
   let targetInfoTimer = null;
   let sidebarRunner = null;
   let wishChatUI = null;
+  let visualEditorUI = null;
   let activePlacementId = '';
   let moveMode = false;
   let dragState = null;
@@ -203,6 +205,7 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
     renderPlacementList();
     syncEditor();
     refreshOverlays();
+    visualEditorUI?.refreshAssets();
   }
 
   function imageCanLoad(source) {
@@ -212,6 +215,56 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
       image.onerror = () => reject(new Error('这张图片无法读取；请检查文件格式或图源直链。'));
       image.src = source;
     });
+  }
+
+  function editorImageView(record) {
+    if (!record) return null;
+    return { id: record.id, name: record.name || '未命名图片', url: record.url || '', blob: record.blob || null, src: getAssetSource(record) };
+  }
+
+  function listEditorImages() {
+    return Array.from(assets.values()).map(editorImageView).filter(Boolean);
+  }
+
+  async function addEditorLocalImage(file) {
+    if (!file) throw new Error('没有选择图片文件。');
+    const extension = String(file.name || '').split('.').pop().toLowerCase();
+    if (!RASTER_EXTENSIONS.has(extension) || (file.type && !file.type.startsWith('image/'))) {
+      throw new Error('只支持 PNG、WebP、JPG、GIF 和 AVIF 图片。');
+    }
+    if (!file.size || file.size > MAX_FILE_BYTES) throw new Error('单张图片必须大于 0 且不能超过 20 MB。');
+    await openDatabase();
+    const temporaryUrl = URL.createObjectURL(file);
+    try { await imageCanLoad(temporaryUrl); }
+    finally { URL.revokeObjectURL(temporaryUrl); }
+    const record = { id: id(), name: file.name || '导入图片', type: file.type || `image/${extension}`, blob: file, addedAt: Date.now() };
+    await writeAsset(record);
+    assets.set(record.id, record);
+    objectUrls.set(record.id, URL.createObjectURL(file));
+    renderAssets();
+    refreshOverlays();
+    return editorImageView(record);
+  }
+
+  async function addEditorRemoteImage(rawUrl, name = '') {
+    let url;
+    try { url = new URL(String(rawUrl || '').trim()); }
+    catch { throw new Error('请输入完整、可直接打开图片的 HTTPS 直链。'); }
+    if (url.protocol !== 'https:' || url.username || url.password) throw new Error('在线图源仅接受不含账号信息的 HTTPS 地址。');
+    await openDatabase();
+    await imageCanLoad(url.href);
+    const record = {
+      id: id(),
+      name: String(name || '').trim() || decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '在线图片').slice(0, 120),
+      url: url.href,
+      type: 'image/remote',
+      addedAt: Date.now(),
+    };
+    await writeAsset(record);
+    assets.set(record.id, record);
+    renderAssets();
+    refreshOverlays();
+    return editorImageView(record);
   }
 
   function setStatus(message, isError = false) {
@@ -814,9 +867,11 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
   }
 
   async function removeAsset(assetId) {
-    const used = getSettings().placements.some((placement) => placement.assetId === assetId);
+    const current = getSettings();
+    const used = current.placements.some((placement) => placement.assetId === assetId)
+      || (Array.isArray(current.visualProject?.components) && current.visualProject.components.some((component) => component.imageAssetId === assetId));
     if (used) {
-      setStatus('这张素材仍被拼贴使用；先删除相关拼贴，再移除图源。', true);
+      setStatus('这张素材仍被拼贴或美化项目使用；先解除关联，再移除图源。', true);
       return;
     }
     const asset = assets.get(assetId);
@@ -862,6 +917,8 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
         </div>
         <div class="inline-drawer-content">
           <p class="cue-collage-intro">选择预设美化位置、导入图片，再把拼贴拖到想放的位置。位置名称和选择器依据区域指南；当前页面没有显示的区域，打开对应面板后会自动出现。</p>
+          <button class="menu_button cue-collage-open-visual-editor" type="button" data-collage-action="openVisualEditor">打开可视化美化编辑台</button>
+          <p class="cue-collage-note">新手建议从编辑台开始：左边挑要改的内容，中间看手机预览，右边直接调颜色和圆角。</p>
           <button class="menu_button" type="button" data-collage-action="updateExtension">检查并原位更新</button>
           <p class="cue-collage-note">从 Git 仓库安装后，可在此更新同一个插件目录，不用卸载或重复安装；更新完成后刷新酒馆页面。</p>
           <div class="cue-collage-section">
@@ -938,8 +995,9 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
               <button class="menu_button cue-collage-danger" type="button" data-collage-action="removePlacement">删除这张拼贴</button>
             </div>
           </div>
-          <div class="cue-collage-section cue-collage-script-section">
-            <h4>4 · JavaScript 美化与自定义侧栏</h4>
+          <details class="cue-collage-section cue-collage-script-section">
+            <summary>高级内容：自定义侧栏脚本（适合熟悉代码的用户）</summary>
+            <div class="cue-collage-script-section-content">
             <p class="cue-collage-note">脚本运行在独立工作线程中，没有酒馆页面 DOM；通过受限 API 创建侧栏组件，并为预设区域设置少量样式。只运行自己编写或信任的脚本。</p>
             <div class="cue-collage-script-options">
               <label class="cue-collage-label">侧栏位置
@@ -968,7 +1026,8 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
               <p><code>ui.target(selector)</code> 查找预设区域 ID；<code>ui.styleTarget(id, style)</code> 只接受颜色、圆角、透明度、字号和字重；<code>ui.clearStyles()</code> 恢复插件改过的目标样式，<code>ui.clear()</code> 清空侧栏组件。</p>
               <pre class="cue-collage-script-example"></pre>
             </details>
-          </div>
+            </div>
+          </details>
           <div class="cue-collage-section cue-collage-wish-launch-section">
             <h4>5 · 许愿聊天与事项整理</h4>
             <p class="cue-collage-note">连接你配置的 Chat Completions API；逐句长按可复制、编辑、重说、多选，或提取为愿望 / 已完成事项。</p>
@@ -1033,6 +1092,7 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
       setScriptStatus('已载入示例脚本；运行前可按需修改。');
     });
     panel.querySelector('[data-collage-action="updateExtension"]').addEventListener('click', (event) => void updateInstalledExtension(event.currentTarget));
+    panel.querySelector('[data-collage-action="openVisualEditor"]').addEventListener('click', () => visualEditorUI?.open());
     panel.querySelector('[data-collage-action="openWishChat"]').addEventListener('click', () => wishChatUI?.open());
     panel.querySelector('[data-collage="targetSearch"]').addEventListener('input', (event) => {
       const selected = panel.querySelector('[data-collage="target"]').value;
@@ -1112,6 +1172,13 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
       onEmergencyStop: () => cleanup(),
     });
     wishChatUI = createWishChat({ getSettings, saveSettings });
+    visualEditorUI = createVisualEditor({
+      getSettings,
+      saveSettings,
+      getImageAssets: listEditorImages,
+      addImageFromFile: addEditorLocalImage,
+      addImageFromUrl: addEditorRemoteImage,
+    });
     bindPanel(uiRoot);
     ensureOverlayRoot();
     observePage();
@@ -1145,6 +1212,8 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
     sidebarRunner = null;
     wishChatUI?.destroy();
     wishChatUI = null;
+    visualEditorUI?.destroy();
+    visualEditorUI = null;
     if (bootstrapTimer !== null) clearInterval(bootstrapTimer);
     bootstrapTimer = null;
     if (renderTimer !== null) clearTimeout(renderTimer);
