@@ -1,0 +1,12 @@
+{
+  "display_name": "酒馆美化拼贴插件",
+  "loading_order": 10,
+  "requires": [],
+  "optional": [],
+  "dependencies": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Custom",
+  "version": "0.3.1",
+  "auto_update": false
+}
