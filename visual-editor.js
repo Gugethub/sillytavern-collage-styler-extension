@@ -1,13 +1,16 @@
-import { TARGETS } from './targets.js';
+import { TARGETS, TARGET_BY_ID } from './target-index.js';
+import { createSitePreview } from './site-preview.js';
+import { PROPERTY_DEFINITIONS, PROPERTY_GROUPS, PROPERTY_COUNT, defaultPropertyState, normalizePropertyState, normalizeCustomProperties, propertyCssValue, collectDeclarations, findDeclarationConflicts } from './style-system.js';
+import { findCssMatches, insertDeclaration } from './css-tools.js';
 
-const PROJECT_VERSION = 2;
-const MAX_COMPONENTS = 80;
+const PROJECT_VERSION = 5;
+const MAX_COMPONENTS = TARGETS.length;
+const MAX_DECORATIONS = 100;
 const MAX_CUSTOM_CSS = 120000;
 const MAX_CUSTOM_JS = 120000;
 const MAX_CHAT_TURNS = 12;
 const MAX_PROJECT_ASSET_BYTES = 40 * 1024 * 1024;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-const TARGET_BY_ID = new Map(TARGETS.map((target) => [target.id, target]));
 const SHADOWS = {
   none: 'none',
   soft: '0 3px 12px rgba(0, 0, 0, 0.18)',
@@ -31,6 +34,16 @@ const STYLE_LABELS = {
   fontFamily: '字体',
 };
 const ALLOWED_STYLE_KEYS = new Set(Object.keys(STYLE_LABELS));
+const AI_ALLOWED_PROPERTY_KEYS = new Set([
+  'background-color', 'color', 'opacity', 'background-size', 'background-repeat', 'background-attachment',
+  'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-decoration',
+  'text-transform', 'white-space', 'word-break', 'width', 'height', 'min-width', 'max-width', 'min-height',
+  'max-height', 'padding', 'margin', 'box-sizing', 'border-width', 'border-style', 'border-color', 'border-radius',
+  'box-shadow', 'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'overflow', 'overflow-x',
+  'overflow-y', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'gap', 'cursor', 'pointer-events',
+  'object-fit',
+]);
+const AI_LENGTH_PROPERTIES = new Set(['width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'padding', 'margin', 'top', 'right', 'bottom', 'left', 'gap']);
 const DEFAULT_STYLE = {
   backgroundColor: '#2c3442',
   color: '#edf1f7',
@@ -79,6 +92,44 @@ function cssString(value) {
   return `"${String(value || '').replace(/[\\"\n\r\f]/g, (character) => ({ '\\': '\\\\', '"': '\\"', '\n': ' ', '\r': ' ', '\f': ' ' })[character])}"`;
 }
 
+function svgImageDataUrl(source, opacity = 100, width = 1000, height = 1000) {
+  const imageWidth = clampNumber(width, 1, 10000, 1000);
+  const imageHeight = clampNumber(height, 1, 10000, 1000);
+  const safeSource = String(source || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const alpha = clampNumber(opacity, 0, 100, 100) / 100;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}"><image href="${safeSource}" width="${imageWidth}" height="${imageHeight}" opacity="${alpha}" preserveAspectRatio="none"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function normalizeDecoration(value = {}, index = 0) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return {
+    id: String(source.id || makeId()).slice(0, 80),
+    name: String(source.name || `自由贴图 ${index + 1}`).slice(0, 80),
+    imageAssetId: String(source.imageAssetId || '').slice(0, 100),
+    x: clampNumber(source.x, 0, 100, 8 + (index % 4) * 5),
+    y: clampNumber(source.y, 0, 100, 12 + (index % 4) * 6),
+    width: clampNumber(source.width, 5, 100, 32),
+    opacity: clampNumber(source.opacity, 0, 100, 100),
+  };
+}
+
+function normalizeCreator(value = {}) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const rawTags = Array.isArray(source.tags) ? source.tags : String(source.tags || '').split(/[,，#\n]+/);
+  return {
+    author: String(source.author || '').slice(0, 80),
+    description: String(source.description || '').slice(0, 800),
+    tags: [...new Set(rawTags.map((tag) => String(tag || '').trim().replace(/^#/, '').slice(0, 24)).filter(Boolean))].slice(0, 12),
+    shareNote: String(source.shareNote || '').slice(0, 500),
+    coverAssetId: String(source.coverAssetId || '').slice(0, 100),
+  };
+}
+
+function creatorForShare(value) {
+  return { ...normalizeCreator(value), authorCredit: 'Gugethub' };
+}
+
 function makeId() {
   try { return crypto.randomUUID(); } catch { return `${Date.now()}-${Math.random().toString(36).slice(2)}`; }
 }
@@ -86,6 +137,11 @@ function makeId() {
 function clampNumber(value, min, max, fallback) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.round(Math.min(max, Math.max(min, number))) : fallback;
+}
+
+function normalizePriority(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.round(Math.min(100000, Math.max(-10000, number))) : fallback;
 }
 
 function safeColor(value, fallback) {
@@ -110,6 +166,35 @@ function normalizeStyle(value = {}) {
   };
 }
 
+function cssPropertiesFromLegacyStyle(value = {}) {
+  const style = normalizeStyle(value);
+  const state = normalizePropertyState();
+  const set = (key, propertyValue) => { state[key] = { value: propertyValue, enabled: true, important: false }; };
+  set('background-color', style.backgroundColor);
+  set('color', style.color);
+  set('border-width', style.borderWidth);
+  set('border-style', 'solid');
+  set('border-color', style.borderColor);
+  set('border-radius', style.borderRadius);
+  set('font-size', style.fontSize);
+  set('padding', `${style.padding}px`);
+  set('opacity', style.opacity);
+  set('box-shadow', SHADOWS[style.shadow]);
+  set('font-family', FONT_FAMILIES[style.fontFamily]);
+  return state;
+}
+
+function isSafeAiPropertyValue(key, value) {
+  const definition = PROPERTY_DEFINITIONS[key];
+  if (!definition || !AI_ALLOWED_PROPERTY_KEYS.has(key) || propertyCssValue(key, value) === null) return false;
+  if (definition.type !== 'text') return true;
+  if (!AI_LENGTH_PROPERTIES.has(key)) return false;
+  const tokens = String(value).trim().split(/\s+/);
+  const maxTokens = ['padding', 'margin'].includes(key) ? 4 : key === 'gap' ? 2 : 1;
+  const safeToken = /^(?:0|auto|none|fit-content|max-content|min-content|-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%|vh|vw|vmin|vmax|ch|ex)?)$/i;
+  return tokens.length > 0 && tokens.length <= maxTokens && tokens.every((token) => safeToken.test(token));
+}
+
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -118,6 +203,42 @@ function escapeHTML(value) {
 
 function safeFilename(value) {
   return String(value || 'my-style-project').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'my-style-project';
+}
+
+function safeSelector(value) {
+  const text = String(value ?? '').trim();
+  if (!text || text.length > 1200 || /[\u0000-\u001f{};]/.test(text) || /\/\*|\*\/|expression\s*\(|javascript\s*:/i.test(text)) return '';
+  let round = 0, square = 0, quote = '', escaped = false;
+  for (const character of text) {
+    if (escaped) { escaped = false; continue; }
+    if (character === '\\') { escaped = true; continue; }
+    if (quote) { if (character === quote) quote = ''; continue; }
+    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '(') round += 1;
+    else if (character === ')' && --round < 0) return '';
+    else if (character === '[') square += 1;
+    else if (character === ']' && --square < 0) return '';
+  }
+  return !quote && round === 0 && square === 0 ? text : '';
+}
+
+function componentBaseSelector(component) {
+  return safeSelector(component?.selectorOverride) || safeSelector(TARGET_BY_ID.get(String(component?.targetId || ''))?.selector) || '';
+}
+
+function componentSelector(component) {
+  const base = componentBaseSelector(component);
+  const scoped = component?.scope === 'current'
+    ? safeSelector(component.currentElementSelector) || base
+    : component?.scope === 'same-message'
+      ? safeSelector(component.sameRoleSelector) || base
+      : base;
+  if (!scoped) return '';
+  const clean = component?.pseudoElement === 'before' || component?.pseudoElement === 'after'
+    ? scoped.replace(/::(?:before|after)\s*$/i, '')
+    : scoped;
+  return component?.pseudoElement === 'before' || component?.pseudoElement === 'after'
+    ? `${clean}::${component.pseudoElement}` : clean;
 }
 
 function targetDefaults(targetId) {
@@ -130,13 +251,31 @@ function targetDefaults(targetId) {
   return style;
 }
 
+function viewportWidth() {
+  return Number(globalThis.visualViewport?.width || globalThis.innerWidth || globalThis.document?.documentElement?.clientWidth || 1280);
+}
+
+function viewportHeight() {
+  return Number(globalThis.visualViewport?.height || globalThis.innerHeight || globalThis.document?.documentElement?.clientHeight || 800);
+}
+
+function deviceForViewport() {
+  const width = viewportWidth();
+  const height = viewportHeight();
+  if (width <= 760 || (width <= 1100 && height <= 520)) return 'mobile';
+  return width <= 1100 ? 'tablet' : 'desktop';
+}
+
 function defaultComponents() {
   return [
     ['target-006', '顶部栏'],
     ['target-023', '聊天消息气泡'],
     ['target-047', '消息头像'],
     ['target-067', '输入区域'],
-  ].map(([targetId, name]) => ({ id: makeId(), targetId, name, style: targetDefaults(targetId) }));
+  ].map(([targetId, name], index) => {
+    const style = targetDefaults(targetId);
+    return { id: makeId(), targetId, name, priority: index * 10, style, cssProperties: cssPropertiesFromLegacyStyle(style), customProperties: [] };
+  });
 }
 
 function ensureProject(settings) {
@@ -144,10 +283,12 @@ function ensureProject(settings) {
     settings.visualProject = {
       version: PROJECT_VERSION,
       name: '我的美化项目',
-      device: 'mobile',
-      liveEnabled: false,
+      device: deviceForViewport(),
       selectedId: '',
       components: defaultComponents(),
+      decorations: [],
+      selectedDecorationId: '',
+      creator: normalizeCreator(),
       customCss: '',
       customJs: '',
     };
@@ -157,18 +298,46 @@ function ensureProject(settings) {
   project.version = PROJECT_VERSION;
   project.name = String(project.name || '我的美化项目').slice(0, 80);
   project.device = ['mobile', 'tablet', 'desktop'].includes(project.device) ? project.device : 'mobile';
-  project.liveEnabled = project.liveEnabled === true;
+  delete project.liveEnabled;
   project.customCss = typeof project.customCss === 'string' ? project.customCss.slice(0, MAX_CUSTOM_CSS) : '';
   project.customJs = typeof project.customJs === 'string' ? project.customJs.slice(0, MAX_CUSTOM_JS) : '';
   if (!Array.isArray(project.components)) project.components = defaultComponents();
-  project.components = project.components.slice(0, MAX_COMPONENTS).filter((item) => item && typeof item === 'object' && TARGET_BY_ID.has(String(item.targetId))).map((item) => ({
+  project.components = project.components.slice(0, MAX_COMPONENTS).filter((item) => item && typeof item === 'object'
+    && (TARGET_BY_ID.has(String(item.targetId || '')) || safeSelector(item.selectorOverride))).map((item, index) => {
+    const targetId = String(item.targetId || '');
+    const target = TARGET_BY_ID.get(targetId);
+    const style = normalizeStyle(item.style);
+    const cssProperties = item.cssProperties && typeof item.cssProperties === 'object' && !Array.isArray(item.cssProperties)
+      ? normalizePropertyState(item.cssProperties)
+      : cssPropertiesFromLegacyStyle(style);
+    const selectorOverride = safeSelector(item.selectorOverride) || safeSelector(target?.selector);
+    const currentElementSelector = safeSelector(item.currentElementSelector);
+    const sameRoleSelector = safeSelector(item.sameRoleSelector);
+    const requestedScope = ['all', 'same-message', 'current'].includes(item.scope) ? item.scope : 'all';
+    const scope = requestedScope === 'same-message' && !sameRoleSelector || requestedScope === 'current' && !currentElementSelector ? 'all' : requestedScope;
+    return {
     id: String(item.id || makeId()).slice(0, 80),
-    targetId: String(item.targetId),
-    name: String(item.name || TARGET_BY_ID.get(String(item.targetId)).label).slice(0, 80),
-    style: normalizeStyle(item.style),
+    targetId,
+    name: String(item.name || target?.label || '选中的页面元素').slice(0, 80),
+    nodeLabel: String(item.nodeLabel || '').slice(0, 100),
+    priority: clampNumber(item.priority, -10000, 100000, index * 10),
+    selectorOverride,
+    currentElementSelector,
+    sameRoleSelector,
+    sameRoleLabel: ['同类用户消息', '同类角色消息'].includes(item.sameRoleLabel) ? item.sameRoleLabel : '',
+    scope,
+    pseudoElement: ['element', 'before', 'after'].includes(item.pseudoElement) ? item.pseudoElement : 'element',
+    style,
+    cssProperties,
+    customProperties: normalizeCustomProperties(item.customProperties),
     ...normalizeImageSettings(item, item.targetId),
-  }));
-  if (!project.components.some((item) => item.id === project.selectedId)) project.selectedId = project.components[0]?.id || '';
+  };
+  });
+  project.decorations = Array.isArray(project.decorations) ? project.decorations.slice(0, MAX_DECORATIONS).map(normalizeDecoration).filter((item) => item.imageAssetId) : [];
+  project.creator = normalizeCreator(project.creator);
+  if (!project.decorations.some((item) => item.id === project.selectedDecorationId)) project.selectedDecorationId = '';
+  if (project.selectedDecorationId) project.selectedId = '';
+  else if (!project.components.some((item) => item.id === project.selectedId)) project.selectedId = project.components[0]?.id || '';
   if (!settings.visualEditorApi || typeof settings.visualEditorApi !== 'object' || Array.isArray(settings.visualEditorApi)) {
     settings.visualEditorApi = { endpoint: '', model: '' };
   }
@@ -177,24 +346,35 @@ function ensureProject(settings) {
   return project;
 }
 
-function samplePreviewDocument() {
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><style>
-*{box-sizing:border-box}html,body{min-height:100%;margin:0}body{background:#151922;color:#e8edf5;font:14px/1.45 system-ui,-apple-system,"Noto Sans SC",sans-serif}#bg1{min-height:100vh;background:linear-gradient(155deg,#20283a 0%,#131720 65%);padding-bottom:12px}#top-bar{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#252c39;border-bottom:1px solid #394252;font-weight:700}#sheld{min-height:calc(100vh - 110px);display:flex;flex-direction:column}#chat{display:flex;flex-direction:column;gap:16px;padding:16px 12px;flex:1}.mes{display:flex;align-items:flex-start;gap:9px;max-width:95%}.mes[is_user="true"]{align-self:flex-end;flex-direction:row-reverse}.avatar{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:50%;background:#71809b;color:#fff;font-weight:800}.mes_block{min-width:0;padding:10px 12px;border-radius:13px;background:#2b3240;border:1px solid #3b4658}.ch_name{font-size:12px;font-weight:800;color:#c6d6f0;margin-bottom:5px}.mes_text{line-height:1.6;overflow-wrap:anywhere}.mes_text p{margin:0}.mes[is_user="true"] .mes_block{background:#344052}.timestamp{margin-top:5px;font-size:10px;opacity:.62}.preview-caption{padding:7px 12px;color:#9eacc1;font-size:11px;text-align:center}#form_sheld{padding:8px 10px 12px;background:#171c25;border-top:1px solid #30394a}#send_form{display:flex;gap:8px;align-items:flex-end;padding:7px;border-radius:13px;background:#242c3a;border:1px solid #435069}#send_textarea{width:100%;min-height:38px;max-height:90px;resize:none;padding:8px 10px;border-radius:9px;border:1px solid #47546a;background:#171c25;color:#f2f4f8;font:inherit}#send_form button{min-width:54px;min-height:38px;padding:5px 8px;border:0;border-radius:9px;background:#7d94b6;color:#10141c;font:inherit;font-weight:800}
-</style></head><body><div id="bg1" data-ve-target="target-003"><header id="top-bar" data-ve-target="target-006"><span>☾　故事会话</span><span>···</span></header><div id="sheld" data-ve-target="target-004"><div class="preview-caption">画布示例 · 点击内容可选中左侧已添加的部件</div><div id="chat" data-ve-target="target-019"><div class="mes" is_user="false" data-ve-target="target-022"><div class="avatar" data-ve-target="target-047">星</div><div class="mes_block" data-ve-target="target-023"><div class="ch_name">星野　<small class="timestamp">刚刚</small></div><div class="mes_text"><p>窗外的雨声渐渐停了。你想先从哪里开始调整这套页面？</p></div></div></div><div class="mes" is_user="true" data-ve-target="target-021"><div class="avatar" data-ve-target="target-049">我</div><div class="mes_block"><div class="ch_name">我</div><div class="mes_text"><p>我想让消息区更柔和一点。</p></div></div></div><div class="mes" is_user="false" data-ve-target="target-022"><div class="avatar" data-ve-target="target-047">星</div><div class="mes_block" data-ve-target="target-023"><div class="ch_name">星野</div><div class="mes_text"><p>可以调整背景色、边框和圆角；这些改动会先显示在预览画布中。</p></div></div></div></div><div id="form_sheld" data-ve-target="target-066"><form id="send_form" data-ve-target="target-067"><textarea id="send_textarea" data-ve-target="target-069" placeholder="写一条消息…"></textarea><button type="button">发送</button></form></div></div></div></body></html>`;
-}
 
 export function createVisualEditor({ getSettings, saveSettings, getImageAssets, addImageFromUrl, addImageFromFile } = {}) {
   let root = null;
-  let frame = null;
-  let activeTab = 'properties';
+  let activeTab = 'assistant';
+  let codeLanguage = 'css';
+  let codeSearchOffset = 0;
   let searchQuery = '';
+  let componentQuery = '';
+  let componentPage = 1;
+  let catalogPage = 1;
+  let catalogSource = 'all';
+  let cssSearchQuery = '';
+  let cssSearchIndex = 0;
+  let cssInsertSelector = '';
+  let cssInsertProperty = 'background-color';
+  let cssInsertValue = '';
   let apiKey = '';
   let requestController = null;
   let isRequesting = false;
   let pendingSuggestion = null;
+  let pendingCodeDraft = null;
   let chatTurns = [];
   let isDestroyed = false;
+  let mobileView = 'canvas';
+  let mobileSwipeStart = null;
+  let tabletPanelOpen = false;
+  let projectToolsOpen = false;
+  let sitePreview = null;
+  let siteCoverageMeasured = false;
 
   function settings() {
     const value = getSettings?.();
@@ -202,18 +382,165 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     return value;
   }
 
+  function hostVersion() {
+    const previewVersion = typeof sitePreview?.hostVersion === 'function' ? sitePreview.hostVersion() : '';
+    const version = previewVersion || document.querySelector('#version_display, #version_display_welcome')?.textContent?.trim();
+    return version || '当前页面没有显示可读取的酒馆版本';
+  }
+
   function project() {
     return ensureProject(settings());
   }
 
+  sitePreview = createSitePreview({
+    getRoot: () => root,
+    getTargets: () => TARGETS,
+    getCss: () => fullCss({ usePending: true }),
+    getDevice: () => project().device,
+    getLayout: () => workbenchMode(),
+    onChooseTarget: (targetId, selection) => {
+      addTarget(targetId, selection);
+      sitePreview.endPicking();
+      setStatus(`已选中真实酒馆元素：${selection?.nodeLabel || '页面位置'}；右侧可调属性，改动会在预览的真实酒馆页面里临时预览。`);
+    },
+    onCoverage: (result) => {
+      siteCoverageMeasured = true;
+      const label = root?.querySelector('[data-ve="site-coverage"]');
+      if (label) label.textContent = `预览本页命中 ${result.matched}/${result.total} 项 · ${result.sourceIndexed} 个源码候选未实测`;
+      renderTargetCatalog();
+    },
+    onStatus: (message) => setStatus(message),
+    onReturn: () => { if (root && !isDestroyed) { sitePreview.open({ mode: 'inline' }); sitePreview.refreshLayout(); } },
+    onFrameSwipe: (dx) => {
+      if (!root || workbenchMode() !== 'mobile') return;
+      const destination = mobileSwipeDestination(dx);
+      if (destination) navigateMobileView(destination);
+    },
+  });
+
   function selectedComponent() {
     const current = project();
+    if (current.selectedDecorationId) return null;
     return current.components.find((item) => item.id === current.selectedId) || null;
+  }
+
+  function selectedDecoration() {
+    const current = project();
+    return current.decorations.find((item) => item.id === current.selectedDecorationId) || null;
   }
 
   function selectedStyle(component = selectedComponent()) {
     if (!component) return null;
     return pendingSuggestion?.componentId === component.id ? pendingSuggestion.style : component.style;
+  }
+
+  function workbenchMode() {
+    const width = viewportWidth();
+    const height = viewportHeight();
+    const device = project().device;
+    if (width <= 760 || device === 'mobile' || (width <= 1100 && height <= 520)) return 'mobile';
+    if (width <= 1100 || device === 'tablet') return 'tablet';
+    return 'desktop';
+  }
+
+  const MOBILE_VIEW_ORDER = ['components', 'canvas', 'edit'];
+
+  function syncMobileNavigation() {
+    root?.querySelectorAll('[data-ve-mobile-view]').forEach((button) => {
+      const active = button.dataset.veMobileView === mobileView;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function syncWorkspaceState() {
+    if (!root) return;
+    root.dataset.workbench = workbenchMode();
+    root.dataset.mobileView = mobileView;
+    root.dataset.tabletPanel = tabletPanelOpen ? 'open' : 'closed';
+    root.dataset.projectTools = projectToolsOpen ? 'open' : 'closed';
+    syncMobileNavigation();
+    const toolsButton = root.querySelector('[data-ve-action="toggle-project-tools"]');
+    toolsButton?.setAttribute('aria-expanded', String(projectToolsOpen));
+  }
+
+  function navigateMobileView(view, behavior = 'smooth') {
+    if (!MOBILE_VIEW_ORDER.includes(view)) return;
+    mobileView = view;
+    syncWorkspaceState();
+    if (workbenchMode() !== 'mobile') return;
+    const workspace = root?.querySelector('.cue-ve-workspace');
+    const pageIndex = MOBILE_VIEW_ORDER.indexOf(view);
+    if (workspace) workspace.scrollTo({ left: pageIndex * workspace.clientWidth, behavior });
+  }
+
+  function handleWorkspaceScroll() {
+    if (!root || workbenchMode() !== 'mobile') return;
+    const workspace = root.querySelector('.cue-ve-workspace');
+    const width = workspace?.clientWidth || 0;
+    if (!width) return;
+    const pageIndex = Math.max(0, Math.min(MOBILE_VIEW_ORDER.length - 1, Math.round(workspace.scrollLeft / width)));
+    const nextView = MOBILE_VIEW_ORDER[pageIndex];
+    if (nextView !== mobileView) {
+      mobileView = nextView;
+      root.dataset.mobileView = mobileView;
+      syncMobileNavigation();
+    }
+  }
+
+  function touchPoint(event) {
+    return event.touches?.length === 1 ? event.touches[0] : null;
+  }
+
+  function handleMobileTouchStart(event) {
+    mobileSwipeStart = null;
+    if (!root || workbenchMode() !== 'mobile') return;
+    const touch = touchPoint(event);
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (!touch || target?.closest('button, input, select, textarea, a, summary, [contenteditable="true"]')) return;
+    const inWorkbench = event.composedPath?.().includes(root);
+    const area = root.querySelector(inWorkbench ? '.cue-ve-workspace' : '.cue-ve-canvas');
+    if (!area) return;
+    const rect = area.getBoundingClientRect();
+    if (touch.clientX < rect.left || touch.clientX > rect.right || touch.clientY < rect.top || touch.clientY > rect.bottom) return;
+    mobileSwipeStart = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function mobileSwipeDestination(dx) {
+    const index = MOBILE_VIEW_ORDER.indexOf(mobileView);
+    const next = dx < 0 ? index + 1 : index - 1;
+    return next >= 0 && next < MOBILE_VIEW_ORDER.length ? MOBILE_VIEW_ORDER[next] : '';
+  }
+
+  function handleMobileTouchMove(event) {
+    if (!mobileSwipeStart || !root || workbenchMode() !== 'mobile') return;
+    const touch = touchPoint(event);
+    if (!touch) { mobileSwipeStart = null; return; }
+    const dx = touch.clientX - mobileSwipeStart.x;
+    const dy = touch.clientY - mobileSwipeStart.y;
+    if (Math.abs(dx) >= 14 && Math.abs(dx) > Math.abs(dy) * 1.2 && mobileSwipeDestination(dx) && event.cancelable) event.preventDefault();
+  }
+
+  function handleMobileTouchEnd(event) {
+    const start = mobileSwipeStart;
+    mobileSwipeStart = null;
+    const touch = event.changedTouches?.[0];
+    if (!start || !touch || !root || workbenchMode() !== 'mobile') return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+    const destination = mobileSwipeDestination(dx);
+    if (destination) navigateMobileView(destination);
+  }
+
+  function handleMobileTouchCancel() {
+    mobileSwipeStart = null;
+  }
+
+  function focusEditorForSelection() {
+    const mode = workbenchMode();
+    if (mode === 'mobile') navigateMobileView('edit');
+    if (mode === 'tablet') tabletPanelOpen = true;
   }
 
   function imageAssets() {
@@ -240,142 +567,198 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function generateCss({ usePending = false, imageSources = null } = {}) {
     const current = project();
-    const rules = [];
-    for (const component of current.components) {
+    const ordered = current.components.map((component, index) => ({ component, index }))
+      .sort((left, right) => left.component.priority - right.component.priority || left.index - right.index);
+    const merged = new Map();
+    const pseudoRules = [];
+    const propertyOrder = new Map(PROPERTY_GROUPS.flatMap((group) => group.properties.map((property, index) => [property.key, group.properties.length * PROPERTY_GROUPS.findIndex((item) => item.id === group.id) + index])));
+
+    for (const { component, index } of ordered) {
       const target = TARGET_BY_ID.get(component.targetId);
-      if (!target) continue;
-      const style = usePending && pendingSuggestion?.componentId === component.id ? pendingSuggestion.style : component.style;
+      const baseSelector = componentBaseSelector(component);
+      const selector = componentSelector(component);
+      if (!selector) continue;
+      const cssProperties = usePending && pendingSuggestion?.componentId === component.id ? pendingSuggestion.cssProperties : component.cssProperties;
+      const declarations = collectDeclarations({ ...component, cssProperties });
       const image = normalizeImageSettings(component, component.targetId);
       const asset = imageAssetFor(image.imageAssetId);
       const imageUrl = imageSources?.get(image.imageAssetId) || asset?.src || '';
-      const declarations = [
-        `background-color: ${style.backgroundColor}`,
-        `color: ${style.color}`,
-        `border: ${style.borderWidth}px solid ${style.borderColor}`,
-        `border-radius: ${style.borderRadius}px`,
-        `font-size: ${style.fontSize}px`,
-        `padding: ${style.padding}px`,
-        `opacity: ${style.opacity / 100}`,
-        `box-shadow: ${SHADOWS[style.shadow]}`,
-        `font-family: ${FONT_FAMILIES[style.fontFamily]}`,
-      ];
+      const addImageDeclaration = (property, value) => declarations.push({ property, value, important: false, source: 'image' });
       if (imageUrl && image.imageTreatment === 'background') {
         const size = image.imageFit === 'fixed' ? `${image.imageWidth}px auto` : image.imageFit;
-        declarations.push(`background-image: url(${cssString(imageUrl)})`, `background-position: ${image.imagePosition}`, `background-size: ${size}`, `background-repeat: ${image.imageRepeat}`);
+        addImageDeclaration('background-image', `url(${cssString(imageUrl)})`);
+        addImageDeclaration('background-position', image.imagePosition);
+        addImageDeclaration('background-size', size);
+        addImageDeclaration('background-repeat', image.imageRepeat);
       } else if (imageUrl && image.imageTreatment === 'topDecoration') {
-        declarations.push(`background-image: url(${cssString(imageUrl)})`, 'background-position: center top', `background-size: ${image.imageWidth}px auto`, 'background-repeat: no-repeat', `padding-top: ${image.decorationPadding}px`);
+        addImageDeclaration('background-image', `url(${cssString(imageUrl)})`);
+        addImageDeclaration('background-position', 'center top');
+        addImageDeclaration('background-size', `${image.imageWidth}px auto`);
+        addImageDeclaration('background-repeat', 'no-repeat');
+        addImageDeclaration('padding-top', `${image.decorationPadding}px`);
       } else if (imageUrl && image.imageTreatment === 'avatarFrame') {
-        declarations.push('position: relative', 'overflow: visible');
+        addImageDeclaration('position', 'relative');
+        addImageDeclaration('overflow', 'visible');
       }
-      const comment = component.name.replace(/[\r\n*]/g, ' ').slice(0, 70);
-      rules.push(`/* ${comment} */\n${target.selector} {\n  ${declarations.join(';\n  ')};\n}`);
+
+      const explicitPseudo = component.pseudoElement === 'before' || component.pseudoElement === 'after';
+      if (explicitPseudo && !(imageUrl && image.imageTreatment === 'avatarFrame')) {
+        if (!declarations.some((item) => item.property === 'content')) declarations.push({ property: 'content', value: '""', important: false, source: 'pseudo-default' });
+        if (!declarations.some((item) => item.property === 'display')) declarations.push({ property: 'display', value: 'block', important: false, source: 'pseudo-default' });
+      }
+
+      if (declarations.length) {
+        if (!merged.has(selector)) merged.set(selector, { selector, target, properties: new Map(), comment: component.name, priority: component.priority, order: index });
+        const rule = merged.get(selector);
+        rule.priority = Math.max(rule.priority, component.priority);
+        rule.order = Math.max(rule.order, index);
+        for (const declaration of declarations) {
+          const previous = rule.properties.get(declaration.property);
+          const next = { ...declaration, priority: component.priority, order: index };
+          if (!previous || (next.important && !previous.important)
+            || (next.important === previous.important && (next.priority > previous.priority
+              || (next.priority === previous.priority && next.order >= previous.order)))) {
+            rule.properties.set(declaration.property, next);
+          }
+        }
+      }
       if (imageUrl && image.imageTreatment === 'avatarFrame') {
-        rules.push(`${target.selector}::after {\n  content: "";\n  position: absolute;\n  inset: -${image.frameInset}px;\n  background-image: url(${cssString(imageUrl)});\n  background-repeat: no-repeat;\n  background-position: center;\n  background-size: contain;\n  pointer-events: none;\n  z-index: 2;\n}`);
+        const overlaySelector = explicitPseudo ? selector : componentSelector({ ...component, pseudoElement: 'after' });
+        pseudoRules.push({ selector: overlaySelector, priority: component.priority, index, name: component.name, declarations: [
+          ['content', '""'], ['position', 'absolute'], ['inset', `-${image.frameInset}px`],
+          ['background-image', `url(${cssString(imageUrl)})`], ['background-repeat', 'no-repeat'],
+          ['background-position', 'center'], ['background-size', 'contain'], ['pointer-events', 'none'], ['z-index', '2'],
+        ] });
       }
     }
-    return rules.join('\n\n');
+
+    const rules = [...merged.values()].sort((left, right) => left.priority - right.priority || left.order - right.order).map((rule) => {
+      const comment = String(rule.comment || '样式区域').replace(/[\r\n*]/g, ' ').slice(0, 70);
+      const declarations = [...rule.properties.values()].sort((left, right) => {
+        const leftOrder = propertyOrder.has(left.property) ? propertyOrder.get(left.property) : 100000;
+        const rightOrder = propertyOrder.has(right.property) ? propertyOrder.get(right.property) : 100000;
+        return leftOrder - rightOrder || left.property.localeCompare(right.property);
+      }).map((item) => `  ${item.property}: ${item.value}${item.important ? ' !important' : ''};`);
+      return `/* 顺序 ${rule.priority} · ${comment} */\n${rule.selector} {\n${declarations.join('\n')}\n}`;
+    });
+    pseudoRules.sort((left, right) => left.priority - right.priority || left.index - right.index).forEach((rule) => {
+      const comment = String(rule.name || '头像装饰框').replace(/[\r\n*]/g, ' ').slice(0, 70);
+      rules.push(`/* 顺序 ${rule.priority} · ${comment} */\n${rule.selector} {\n${rule.declarations.map(([property, value]) => `  ${property}: ${value};`).join('\n')}\n}`);
+    });
+    const decorationLayers = current.decorations.map((decoration) => {
+      const asset = imageAssetFor(decoration.imageAssetId);
+      const source = imageSources?.get(decoration.imageAssetId) || asset?.src || '';
+      if (!source) return null;
+      return { decoration, asset, source: svgImageDataUrl(source, decoration.opacity, asset?.width, asset?.height) };
+    }).filter(Boolean);
+    if (decorationLayers.length) {
+      const backgrounds = decorationLayers.map(({ source }) => `url(${cssString(source)})`);
+      const positions = decorationLayers.map(({ decoration }) => `${decoration.x}vw ${decoration.y}vh`);
+      const sizes = decorationLayers.map(({ decoration }) => `${decoration.width}vw auto`);
+      rules.push(`/* 自由图源装饰：从上到下依次叠放；编辑台支持独立位置、宽度和透明度 */\nbody::after {\n  content: "";\n  position: fixed;\n  inset: 0;\n  z-index: 20;\n  pointer-events: none;\n  background-image: ${backgrounds.join(', ')};\n  background-position: ${positions.join(', ')};\n  background-size: ${sizes.join(', ')};\n  background-repeat: no-repeat;\n}`);
+    }
+    const css = rules.join('\n\n');
+    return `/* 作者：Gugethub */${css ? `\n${css}` : ''}`;
   }
 
   function fullCss({ usePending = false, imageSources = null } = {}) {
     const current = project();
-    return [generateCss({ usePending, imageSources }), current.customCss].filter(Boolean).join('\n\n');
-  }
-
-  function applyLiveStyles() {
-    const current = project();
-    let style = document.getElementById('cue-collage-visual-live-style');
-    if (!current.liveEnabled) {
-      style?.remove();
-      return;
-    }
-    if (!style) {
-      style = document.createElement('style');
-      style.id = 'cue-collage-visual-live-style';
-      style.dataset.owner = 'cue-collage-styler';
-      document.head?.appendChild(style);
-    }
-    style.textContent = fullCss();
+    const authoredCss = usePending && pendingCodeDraft?.hasCss ? pendingCodeDraft.customCss : current.customCss;
+    return [generateCss({ usePending, imageSources }), authoredCss].filter(Boolean).join('\n\n');
   }
 
   function updatePreview() {
-    if (!frame) return;
-    const doc = frame.contentDocument;
-    if (!doc?.head || !doc.body) return;
-    let style = doc.getElementById('cue-ve-user-styles');
-    if (!style) {
-      style = doc.createElement('style');
-      style.id = 'cue-ve-user-styles';
-      doc.head.appendChild(style);
-    }
-    style.textContent = `${fullCss({ usePending: true })}\n\n[data-ve-selected="true"]{outline:2px solid #77b8ff!important;outline-offset:2px;}`;
     const selected = selectedComponent();
-    const selectedTargetId = selected?.targetId || '';
-    doc.querySelectorAll('[data-ve-target]').forEach((node) => {
-      node.dataset.veSelected = String(!!selectedTargetId && node.dataset.veTarget === selectedTargetId);
-    });
-    let inSample = false;
-    const selectedTarget = TARGET_BY_ID.get(selectedTargetId);
-    try { inSample = !!selectedTarget?.selector && !!doc.querySelector(selectedTarget.selector); } catch { /* 不支持的状态或伪元素不计入示例区域。 */ }
     const previewLabel = root?.querySelector('[data-ve="preview-target-label"]');
-    if (previewLabel && selected) previewLabel.textContent = inSample ? selected.name : `${selected.name} · 示例画布暂无此区域`;
-    const device = project().device;
-    frame.dataset.device = device;
-    if (frame.parentElement) frame.parentElement.dataset.device = device;
-    if (project().liveEnabled) applyLiveStyles();
+    if (previewLabel) previewLabel.textContent = selected
+      ? `当前 SillyTavern 页面 · 正在调整：${selected.name}`
+      : '当前 SillyTavern 原生页面 · 点选页面内容即可开始编辑';
+    sitePreview?.refreshStyles();
   }
 
   function makeRoot() {
     const element = document.createElement('section');
     element.className = 'cue-ve-app';
     element.setAttribute('role', 'dialog');
-    element.setAttribute('aria-modal', 'true');
+    element.setAttribute('aria-modal', 'false');
     element.setAttribute('aria-label', '可视化美化编辑台');
     element.innerHTML = `
       <header class="cue-ve-topbar">
         <div class="cue-ve-brand"><span class="cue-ve-brand-mark">✦</span><div><strong>美化编辑台</strong><small>看着画布改，不用先懂代码</small></div></div>
-        <label class="cue-ve-project-name">项目名称<input type="text" maxlength="80" data-ve-field="projectName" aria-label="项目名称"></label>
-        <div class="cue-ve-top-actions">
-          <label class="cue-ve-live"><input type="checkbox" data-ve-field="liveEnabled"><span>在酒馆页面试用</span></label>
-          <button type="button" class="cue-ve-button" data-ve-action="save">保存</button>
-          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="export-project">导出项目</button>
-          <button type="button" class="cue-ve-icon-button" data-ve-action="close" aria-label="关闭编辑台">关闭</button>
+        <div class="cue-ve-header-tools">
+          <label class="cue-ve-project-name">作品名称<input type="text" maxlength="80" data-ve-field="projectName" aria-label="作品名称"></label>
+          <div class="cue-ve-top-actions">
+            <button type="button" class="cue-ve-button" data-ve-action="save">保存作品</button>
+            <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="export-project">导出作品包</button>
+          </div>
         </div>
+        <button type="button" class="cue-ve-mobile-tools-toggle" data-ve-action="toggle-project-tools" aria-expanded="false">项目与保存</button>
+        <button type="button" class="cue-ve-icon-button cue-ve-close-button" data-ve-action="close" aria-label="退出全屏美化工作台">退出</button>
       </header>
       <div class="cue-ve-workspace">
         <aside class="cue-ve-panel cue-ve-left">
-          <div class="cue-ve-panel-heading"><div><h2>组件库</h2><p>先挑一个想调整的酒馆区域</p></div><span class="cue-ve-count" data-ve="component-count"></span></div>
+          <div class="cue-ve-panel-heading"><div><h2>选择要美化的内容</h2><p>搜索酒馆页面位置，或先导入图源做装饰</p></div><span class="cue-ve-count" data-ve="component-count"></span></div>
+          <section class="cue-ve-beginner-steps" aria-label="美化工作台操作步骤"><strong>美化工作台 · 有想法就许愿</strong><ol><li>右侧“AI 许愿”是主入口：直接说想改成什么样，AI 会读取当前代码和中央真实酒馆页面，写好 CSS / JS 草稿。</li><li>草稿会先显示在中央真实酒馆页面里，检查后点“接受并保存到作品”，不满意就丢弃。</li><li>也可以切到“CSS / JS 代码”自己手写或点选页面区域；全局代码只通过本地文件导入 / 导出，不会写入酒馆设置。</li></ol></section>
+          <div class="cue-ve-create-tools"><strong>图源 → 新装饰位置</strong><p>选一张图，工作台会自动生成可移动、可缩放、可调透明度的 CSS 图层。</p><button type="button" class="cue-ve-button" data-ve-action="choose-decoration-file">导入本地图片</button><label class="cue-ve-field">或粘贴 HTTPS 图片直链<input type="url" data-ve-field="decoration-url" placeholder="https://…" inputmode="url"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="add-remote-decoration">用直链新建装饰</button></div>
+          <div class="cue-ve-decoration-list" data-ve="decoration-list"></div>
+          <h3 class="cue-ve-list-subheading">已添加的酒馆页面位置</h3>
           <div class="cue-ve-user-components" data-ve="component-list"></div>
           <details class="cue-ve-catalog" open>
-            <summary>添加预设区域（共 ${TARGETS.length} 项）</summary>
-            <label class="cue-ve-search">搜索名称<input type="search" data-ve-field="search" placeholder="例如：头像、聊天、输入框"></label>
+            <summary>酒馆页面位置（${TARGETS.length} 项）</summary>
+            <p class="cue-ve-catalog-note">先用中文搜索想改的内容。源码候选保留原始代码名称供核对；点“代码位置（可选）”才会展开选择器。</p>
+            <label class="cue-ve-search">搜索页面位置<input type="search" data-ve-field="search" placeholder="例如：聊天气泡、角色头像、世界书"></label>
+            <div class="cue-ve-catalog-filters" role="group" aria-label="按页面位置来源筛选">
+              <button type="button" data-ve-source="all" aria-pressed="true">全部</button>
+              <button type="button" data-ve-source="curated" aria-pressed="false">中文整理</button>
+              <button type="button" data-ve-source="class" aria-pressed="false">样式类名</button>
+              <button type="button" data-ve-source="id" aria-pressed="false">页面编号</button>
+              <button type="button" data-ve-source="rule" aria-pressed="false">组合位置</button>
+              <button type="button" data-ve-source="dependency" aria-pressed="false">内置组件</button>
+            </div>
             <div class="cue-ve-target-list" data-ve="target-list"></div>
           </details>
           <p class="cue-ve-help">区域名称用白话显示；展开后可以查看对应的页面位置说明。</p>
         </aside>
         <main class="cue-ve-center">
           <div class="cue-ve-canvas-toolbar">
-            <div><strong>实时预览</strong><span data-ve="preview-target-label">点选画布里的内容开始编辑</span></div>
-            <div class="cue-ve-device-switch" role="group" aria-label="预览设备">
+            <div class="cue-ve-canvas-title"><strong>真实酒馆整页预览 · 可原生跳转</strong><span data-ve="preview-target-label">预览里就是酒馆本身：点顶栏图标打开角色、世界书、扩展等页面，样式即时生效</span></div>
+            <div class="cue-ve-device-switch" role="group" aria-label="编辑布局与预览设备">
               <button type="button" data-ve-device="desktop">桌面</button>
               <button type="button" data-ve-device="tablet">平板</button>
               <button type="button" data-ve-device="mobile">手机</button>
             </div>
+            <div class="cue-ve-site-actions">
+              <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="site-preview">整页专注预览</button>
+              <button type="button" class="cue-ve-button" data-ve-action="pick-live-target">点选当前页面区域</button>
+              <button type="button" class="cue-ve-tablet-edit-button" data-ve-action="open-tablet-inspector">编辑选中内容</button>
+            </div>
+            <span class="cue-ve-site-coverage" data-ve="site-coverage">正在检测当前酒馆页面…</span>
           </div>
           <div class="cue-ve-canvas">
-            <div class="cue-ve-device-frame" data-device="mobile"><iframe title="SillyTavern 页面示例预览" sandbox="allow-same-origin" data-ve="frame"></iframe><iframe title="隔离 JavaScript 示例预览" sandbox="allow-scripts" data-ve="script-frame" hidden></iframe></div>
+            <div class="cue-ve-live-stage" data-ve="live-stage">
+              <div class="cue-ve-live-fallback">预览区正在准备同源真实酒馆页面…</div>
+            </div>
           </div>
-          <div class="cue-ve-bottom-status" data-ve="status" role="status">改动会自动保存到本设备；真实页面试用默认关闭。</div>
+          <div class="cue-ve-bottom-status" data-ve="status" role="status">当前修改保存在本地作品；CSS 只通过本地文件导入或导出，不会自动写入酒馆。</div>
         </main>
         <aside class="cue-ve-panel cue-ve-right">
-          <nav class="cue-ve-tabs" role="tablist" aria-label="属性、助手与代码">
-            <button type="button" role="tab" data-ve-tab="properties">属性</button>
-            <button type="button" role="tab" data-ve-tab="assistant">聊天助手</button>
-            <button type="button" role="tab" data-ve-tab="code">代码与导出</button>
+          <nav class="cue-ve-tabs" role="tablist" aria-label="AI 许愿、代码编辑与辅助工具">
+            <button type="button" role="tab" data-ve-tab="assistant" class="cue-ve-tab-wish">AI 许愿</button>
+            <button type="button" role="tab" data-ve-tab="code">CSS / JS 代码</button>
+            <button type="button" role="tab" data-ve-tab="properties">辅助工具</button>
+            <button type="button" role="tab" data-ve-tab="work">作品资料</button>
+            <button type="button" class="cue-ve-tablet-panel-close" data-ve-action="close-tablet-inspector" aria-label="收起编辑面板">收起</button>
           </nav>
           <div class="cue-ve-inspector" data-ve="inspector"></div>
         </aside>
       </div>
+      <nav class="cue-ve-mobile-nav" aria-label="全屏美化步骤">
+        <button type="button" data-ve-mobile-view="components" aria-pressed="false"><span>选区域</span><small>真实页面位置</small></button>
+        <button type="button" data-ve-mobile-view="canvas" aria-pressed="false"><span>真实预览</span><small>查看酒馆页面</small></button>
+        <button type="button" data-ve-mobile-view="edit" aria-pressed="true"><span>AI 许愿</span><small>说想法 · 代码可改</small></button>
+      </nav>
       <input type="file" accept="application/json,.json" data-ve="import-file" hidden>
+      <input type="file" accept="image/png,image/webp,image/jpeg,image/gif,image/avif,.png,.webp,.jpg,.jpeg,.gif,.avif" data-ve="decoration-file" hidden>
       <input type="file" accept="text/css,.css" data-ve="import-css-file" hidden>
       <input type="file" accept="text/javascript,application/javascript,.js" data-ve="import-js-file" hidden>
     `;
@@ -388,27 +771,94 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const current = project();
     root.querySelector('[data-ve="component-count"]').textContent = `${current.components.length} 项`;
     if (!current.components.length) {
-      list.innerHTML = '<p class="cue-ve-empty">还没有添加内容。到下面的“添加预设区域”挑一个，画布里就能预览它。</p>';
+      list.innerHTML = '<p class="cue-ve-empty">还没有添加内容。到下面的整站目录选一个区域，就能直接调属性。</p>';
       return;
     }
-    list.innerHTML = current.components.map((component) => {
+    const query = componentQuery.trim().toLocaleLowerCase();
+    const matching = current.components.filter((component) => {
       const target = TARGET_BY_ID.get(component.targetId);
+      return !query || `${component.name} ${target?.label || ''} ${componentBaseSelector(component)}`.toLocaleLowerCase().includes(query);
+    });
+    const pageSize = 20;
+    const pageCount = Math.max(1, Math.ceil(matching.length / pageSize));
+    componentPage = Math.min(componentPage, pageCount);
+    const shown = matching.slice((componentPage - 1) * pageSize, componentPage * pageSize);
+    list.innerHTML = `<label class="cue-ve-search cue-ve-component-search">项目已添加内容<input type="search" data-ve-field="component-search" value="${escapeHTML(componentQuery)}" placeholder="按名称或选择器查找"></label>
+      <div class="cue-ve-component-items">${shown.map((component) => {
+      const target = TARGET_BY_ID.get(component.targetId);
+      const scopeLabel = component.scope === 'current' ? '仅刚才点选的一处' : component.scope === 'same-message' ? component.sameRoleLabel || '同类消息' : '所有匹配位置';
+      const pseudoLabel = component.pseudoElement === 'before' ? '前置装饰' : component.pseudoElement === 'after' ? '后置装饰' : '元素本体';
       return `<div class="cue-ve-component-row${component.id === current.selectedId ? ' is-selected' : ''}">
-        <button type="button" class="cue-ve-component-select" data-ve-action="select-component" data-ve-id="${escapeHTML(component.id)}"><strong>${escapeHTML(component.name)}</strong><small>${escapeHTML(target?.label || '区域')}</small></button>
+        <button type="button" class="cue-ve-component-select" data-ve-action="select-component" data-ve-id="${escapeHTML(component.id)}"><strong>${escapeHTML(component.name)}</strong><small>${escapeHTML(target?.label || '页面点选元素')} · ${escapeHTML(scopeLabel)} · ${escapeHTML(pseudoLabel)} · 顺序 ${component.priority}</small></button>
         <button type="button" class="cue-ve-remove" data-ve-action="remove-component" data-ve-id="${escapeHTML(component.id)}" aria-label="移除 ${escapeHTML(component.name)}">×</button>
       </div>`;
-    }).join('');
+      }).join('') || '<p class="cue-ve-empty">项目里没有匹配内容。</p>'}</div>
+      <div class="cue-ve-pagination"><button type="button" data-ve-action="component-page" data-page="${Math.max(1, componentPage - 1)}" ${componentPage <= 1 ? 'disabled' : ''}>上一页</button><span>${matching.length} 项 · ${componentPage}/${pageCount}</span><button type="button" data-ve-action="component-page" data-page="${Math.min(pageCount, componentPage + 1)}" ${componentPage >= pageCount ? 'disabled' : ''}>下一页</button></div>`;
+  }
+
+  function renderDecorationList() {
+    const list = root?.querySelector('[data-ve="decoration-list"]');
+    if (!list) return;
+    const current = project();
+    if (!current.decorations.length) {
+      list.innerHTML = '<p class="cue-ve-empty">还没有独立图源装饰。导入一张 PNG / WebP / JPG / GIF / AVIF 就能开始。</p>';
+      return;
+    }
+    list.innerHTML = `<div class="cue-ve-decoration-heading"><strong>自由图源装饰</strong><small>${current.decorations.length}/${MAX_DECORATIONS} 层</small></div>${current.decorations.map((item, index) => {
+      const asset = imageAssetFor(item.imageAssetId);
+      const active = current.selectedDecorationId === item.id;
+      return `<article class="cue-ve-decoration-row${active ? ' is-selected' : ''}">
+        <button type="button" class="cue-ve-decoration-select" data-ve-action="select-decoration" data-ve-id="${escapeHTML(item.id)}">${asset?.src ? `<img src="${escapeHTML(asset.src)}" alt="">` : '<span class="cue-ve-decoration-placeholder">图</span>'}<span><strong>${escapeHTML(item.name)}</strong><small>左 ${item.x}% · 上 ${item.y}% · 宽 ${item.width}%</small></span></button>
+        <div class="cue-ve-decoration-order"><button type="button" data-ve-action="move-decoration" data-ve-id="${escapeHTML(item.id)}" data-direction="up" aria-label="${escapeHTML(item.name)}上移" ${index === 0 ? 'disabled' : ''}>↑</button><button type="button" data-ve-action="move-decoration" data-ve-id="${escapeHTML(item.id)}" data-direction="down" aria-label="${escapeHTML(item.name)}下移" ${index === current.decorations.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-ve-action="remove-decoration" data-ve-id="${escapeHTML(item.id)}" aria-label="删除${escapeHTML(item.name)}">×</button></div>
+      </article>`;
+    }).join('')}`;
+  }
+
+  function beginnerGuide(target) {
+    const label = target?.label || '刚才点选的页面位置';
+    const group = target?.group || '酒馆页面';
+    const sourceNote = !target ? '这是从当前 SillyTavern 真实页面点选出的目标；选择器只用于生成作品 CSS，不会写进酒馆样式框。'
+      : target.source === 'official-source' ? '这是固定版本的源码静态候选，当前酒馆页面没有逐项实测；可先用“在真实页面预览”确认命中。'
+        : '这条白话位置来自整理过的酒馆美化手册/主题资料；可用真实页面预览检查当前客户端是否有该区域。';
+    return `<section class="cue-ve-baby-guide"><strong>新手教程 · ${escapeHTML(label)}</strong><ol><li>点选要调整的颜色、文字、边框、大小或摆放方式；每项都有中文说明。</li><li>要加图片：点“上传图片到素材库”，再选择图片的显示方式，画面会马上预览。</li><li>左右滑到“预览效果”检查；满意后点“保存作品”，或在“代码”页导出 CSS 文件到本地。</li></ol><p>所在位置：${escapeHTML(group)}。${escapeHTML(sourceNote)}</p></section>`;
+  }
+
+  function renderQuickPlacement(component, state) {
+    const position = state?.position;
+    const mode = position?.enabled && ['relative', 'absolute', 'fixed', 'sticky'].includes(String(position.value)) ? String(position.value) : 'flow';
+    const left = state?.left?.value ?? '12vw';
+    const top = state?.top?.value ?? '12vh';
+    const width = state?.width?.value ?? '40vw';
+    const zIndex = state?.['z-index']?.value ?? 20;
+    const scalar = (value, fallback) => { const parsed = Number.parseFloat(String(value)); return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : fallback; };
+    return `<section class="cue-ve-placement-card"><h3>页面位置与重排</h3><p>默认保留酒馆原来的排版。选择“自由摆放”后，可把整个区域移到屏幕指定位置；生成 CSS 会跟着更新。</p><label class="cue-ve-field">摆放方式<select data-ve-placement-mode><option value="flow"${mode === 'flow' ? ' selected' : ''}>保留酒馆原排版</option><option value="fixed"${mode === 'fixed' ? ' selected' : ''}>自由摆到屏幕上（固定位置）</option></select></label>${mode === 'fixed' ? `<label class="cue-ve-field cue-ve-range-field"><span>距左边 <output data-ve-placement-output="left">${scalar(left, 12)}%</output></span><input type="range" min="0" max="100" step="1" data-ve-placement="left" value="${scalar(left, 12)}"></label><label class="cue-ve-field cue-ve-range-field"><span>距顶部 <output data-ve-placement-output="top">${scalar(top, 12)}%</output></span><input type="range" min="0" max="100" step="1" data-ve-placement="top" value="${scalar(top, 12)}"></label><label class="cue-ve-field cue-ve-range-field"><span>区域宽度 <output data-ve-placement-output="width">${scalar(width, 40)}%</output></span><input type="range" min="8" max="100" step="1" data-ve-placement="width" value="${scalar(width, 40)}"></label><label class="cue-ve-field cue-ve-range-field"><span>叠放层级 <output data-ve-placement-output="z-index">${clampNumber(zIndex, 0, 1000, 20)}</output></span><input type="range" min="0" max="1000" step="10" data-ve-placement="z-index" value="${clampNumber(zIndex, 0, 1000, 20)}"></label>` : ''}</section>`;
   }
 
   function renderTargetCatalog() {
     const container = root?.querySelector('[data-ve="target-list"]');
     if (!container) return;
+    root.querySelectorAll('[data-ve-source]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.veSource === catalogSource));
+    });
     const query = searchQuery.trim().toLocaleLowerCase();
+    const sourceMatches = (target) => {
+      if (catalogSource === 'all') return true;
+      if (catalogSource === 'curated') return target.source !== 'official-source';
+      if (catalogSource === 'dependency') return /内置依赖/.test(target.group);
+      return target.source === 'official-source' && target.sourceKind === catalogSource;
+    };
+    const filtered = TARGETS.filter((target) => {
+      if (!sourceMatches(target)) return false;
+      if (!query) return true;
+      return `${target.label} ${target.selector} ${target.group} ${(target.sourceFiles || []).join(' ')}`.toLocaleLowerCase().includes(query);
+    });
+    const pageSize = 40;
+    const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+    catalogPage = Math.min(catalogPage, pageCount);
+    const pageTargets = filtered.slice((catalogPage - 1) * pageSize, catalogPage * pageSize);
     const groups = new Map();
     const currentIds = new Set(project().components.map((component) => component.targetId));
-    for (const target of TARGETS) {
-      const haystack = `${target.label} ${target.selector} ${target.group}`.toLocaleLowerCase();
-      if (query && !haystack.includes(query)) continue;
+    for (const target of pageTargets) {
       if (!groups.has(target.group)) groups.set(target.group, []);
       groups.get(target.group).push(target);
     }
@@ -416,57 +866,144 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       container.innerHTML = '<p class="cue-ve-empty">没有找到这个区域。换个词试试，例如“头像”或“聊天”。</p>';
       return;
     }
-    container.innerHTML = Array.from(groups, ([group, targets], index) => `<details class="cue-ve-target-group"${query || index === 0 ? ' open' : ''}>
+    container.innerHTML = `<div class="cue-ve-catalog-result-count">显示 ${(catalogPage - 1) * pageSize + 1}–${Math.min(catalogPage * pageSize, filtered.length)} / ${filtered.length} 项</div>
+      ${Array.from(groups, ([group, targets], index) => `<details class="cue-ve-target-group"${query || index === 0 ? ' open' : ''}>
       <summary>${escapeHTML(group)}<span>${targets.length}</span></summary>
       <div class="cue-ve-target-group-items">${targets.map((target) => `<div class="cue-ve-target-row">
         <button type="button" class="cue-ve-target-add" data-ve-action="add-target" data-ve-target-id="${escapeHTML(target.id)}" ${currentIds.has(target.id) ? 'disabled' : ''}>
-          <strong>${escapeHTML(target.label)}</strong><small>${currentIds.has(target.id) ? '已在项目中' : '点此添加'}</small>
+          <strong>${escapeHTML(target.label)}</strong><small>${currentIds.has(target.id) ? '已在项目中' : target.source === 'official-source' ? '固定官方源码静态候选 · 未逐项验证' : siteCoverageMeasured ? (sitePreview.isTargetVisible(target.id) ? '当前页可见 · 点此添加' : '当前页未见 · 仍可编辑') : '点此添加'}</small>
         </button>
-        <details class="cue-ve-target-info"><summary aria-label="查看页面位置说明">说明</summary><code>${escapeHTML(target.selector)}</code></details>
+        <details class="cue-ve-target-info"><summary aria-label="查看选择器来源与页面位置">说明</summary><code>${escapeHTML(target.selector)}</code>${target.source === 'official-source' ? `<small>固定提交 ${escapeHTML(target.sourceCommit)} · ${escapeHTML((target.sourceFiles || []).join(' · ') || '静态扫描候选')}</small>` : '<small>来自用户手册/主题资料；目录保留原始选择器。</small>'}</details>
       </div>`).join('')}</div>
-    </details>`).join('');
+    </details>`).join('')}
+      <div class="cue-ve-pagination"><button type="button" data-ve-action="catalog-page" data-page="${Math.max(1, catalogPage - 1)}" ${catalogPage <= 1 ? 'disabled' : ''}>上一页</button><span>${catalogPage}/${pageCount}</span><button type="button" data-ve-action="catalog-page" data-page="${Math.min(pageCount, catalogPage + 1)}" ${catalogPage >= pageCount ? 'disabled' : ''}>下一页</button></div>`;
+  }
+
+  function renderDecorationInspector(decoration) {
+    const inspector = root?.querySelector('[data-ve="inspector"]');
+    if (!inspector) return;
+    const assets = imageAssets();
+    const options = assets.map((item) => `<option value="${escapeHTML(item.id)}"${item.id === decoration.imageAssetId ? ' selected' : ''}>${escapeHTML(item.name || '未命名图片')}</option>`).join('');
+    const asset = imageAssetFor(decoration.imageAssetId);
+    inspector.innerHTML = `<div class="cue-ve-inspector-heading"><span class="cue-ve-eyebrow">自由图源装饰 · 可独立于酒馆原布局</span><strong>${escapeHTML(decoration.name)}</strong></div><section class="cue-ve-property-group cue-ve-decoration-inspector"><p>这张图使用视口百分比定位：电脑、平板、手机会按屏幕自动适配。上下移按钮可调整与其他贴图的叠放顺序。</p><label class="cue-ve-field">装饰名称<input type="text" maxlength="80" data-ve-decoration="name" value="${escapeHTML(decoration.name)}"></label><label class="cue-ve-field">使用哪张图<select data-ve-decoration="imageAssetId">${options || '<option value="">先导入一张图源</option>'}</select></label>${asset?.src ? `<img class="cue-ve-decoration-preview" src="${escapeHTML(asset.src)}" alt="${escapeHTML(decoration.name)}">` : ''}<label class="cue-ve-field cue-ve-range-field"><span>距左边 <output data-ve-decoration-output="x">${decoration.x}%</output></span><input type="range" min="0" max="100" step="1" data-ve-decoration="x" value="${decoration.x}"></label><label class="cue-ve-field cue-ve-range-field"><span>距顶部 <output data-ve-decoration-output="y">${decoration.y}%</output></span><input type="range" min="0" max="100" step="1" data-ve-decoration="y" value="${decoration.y}"></label><label class="cue-ve-field cue-ve-range-field"><span>图片宽度 <output data-ve-decoration-output="width">${decoration.width}%</output></span><input type="range" min="5" max="100" step="1" data-ve-decoration="width" value="${decoration.width}"></label><label class="cue-ve-field cue-ve-range-field"><span>透明度 <output data-ve-decoration-output="opacity">${decoration.opacity}%</output></span><input type="range" min="0" max="100" step="1" data-ve-decoration="opacity" value="${decoration.opacity}"></label><p>透明度与位置都会写进生成的 SVG/CSS 图层；导出的作品包会带上这张本地图源。</p><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="remove-decoration" data-ve-id="${escapeHTML(decoration.id)}">从作品移除这张贴图</button></section>`;
+  }
+
+  function renderCreatorInfo() {
+    const inspector = root?.querySelector('[data-ve="inspector"]');
+    if (!inspector) return;
+    const current = project();
+    const creator = normalizeCreator(current.creator);
+    const assets = imageAssets();
+    const options = assets.map((item) => `<option value="${escapeHTML(item.id)}"${item.id === creator.coverAssetId ? ' selected' : ''}>${escapeHTML(item.name || '未命名图片')}</option>`).join('');
+    const cover = imageAssetFor(creator.coverAssetId);
+    inspector.innerHTML = `<div class="cue-ve-work-card"><span class="cue-ve-eyebrow">可分享的作品资料</span><h2>${escapeHTML(current.name || '我的美化作品')}</h2><p>作品名称、介绍和封面由你决定；作品 CSS 注释和作品包的来源信息会注明作者 Gugethub，不会覆盖你填写的创作者署名。</p><label class="cue-ve-field">作品作者署名<input type="text" maxlength="80" data-ve-work="author" value="${escapeHTML(creator.author)}" placeholder="填写这套作品的创作者名"></label><label class="cue-ve-field">作品介绍<textarea rows="4" maxlength="800" data-ve-work="description" placeholder="介绍这套美化的灵感、适用页面或使用方式">${escapeHTML(creator.description)}</textarea></label><label class="cue-ve-field">作品标签<input type="text" maxlength="300" data-ve-work="tags" value="${escapeHTML(creator.tags.join('，'))}" placeholder="例如：夜色，柔和，聊天"></label><label class="cue-ve-field">分享说明<textarea rows="3" maxlength="500" data-ve-work="shareNote" placeholder="可留空，也可写转载说明">${escapeHTML(creator.shareNote)}</textarea></label><label class="cue-ve-field">作品封面（从已导入图源选择）<select data-ve-work="coverAssetId"><option value="">暂不设置封面</option>${options}</select></label>${cover?.src ? `<img class="cue-ve-work-cover" src="${escapeHTML(cover.src)}" alt="作品封面预览">` : ''}<button type="button" class="cue-ve-button" data-ve-action="export-project">导出可分享作品包</button><p class="cue-ve-work-note">作品包包含项目设置、图源素材、生成所需的区域和你的作品资料；不包含 API Key、AI 对话或酒馆私人数据。单独 CSS 通过本地文件导入或导出，插件不会直接写入酒馆。</p></div>`;
   }
 
   function renderPropertyInspector() {
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
+    const decoration = selectedDecoration();
+    if (decoration) { renderDecorationInspector(decoration); return; }
     const component = selectedComponent();
     if (!component) {
-      inspector.innerHTML = '<div class="cue-ve-empty cue-ve-empty-large"><strong>先选一个内容</strong><p>从左侧加入区域，或直接点中间预览画布里的示例。</p></div>';
+      inspector.innerHTML = '<div class="cue-ve-empty cue-ve-empty-large"><strong>先选一个内容</strong><p>从左侧加入页面区域，或导入图源新建自由贴图。</p></div>';
       return;
     }
     const target = TARGET_BY_ID.get(component.targetId);
-    const style = selectedStyle(component);
-    const pendingNote = pendingSuggestion?.componentId === component.id ? '<p class="cue-ve-pending-note">当前显示的是 AI 建议预览；点击“接受并保存”前，不会覆盖已保存设置。</p>' : '';
+    const pendingNote = pendingSuggestion?.componentId === component.id ? '<p class="cue-ve-pending-note">当前是未保存的 AI 建议预览；你在此处继续调整的属性也会保留为草稿，点击“接受并保存”后才写入项目。</p>' : '';
+    const propertyState = pendingSuggestion?.componentId === component.id ? pendingSuggestion.cssProperties : component.cssProperties;
+    const enabledCount = collectDeclarations({ ...component, cssProperties: propertyState }).length;
+    const conflicts = findDeclarationConflicts(project().components, TARGET_BY_ID).slice(0, 5);
+    const sourceInfo = target?.source === 'official-source'
+      ? `<p class="cue-ve-source-note">官方固定版本静态索引候选 · ${escapeHTML(target.sourceCommit)}。来源路径：${escapeHTML((target.sourceFiles || []).join(' · ') || '未提取到直接来源路径')}。此项未在你的酒馆运行时逐项验证。</p>`
+      : target ? '<p class="cue-ve-source-note">白话目标来自你提供的酒馆美化手册和主题资料；当前页面覆盖状态由整页预览实测。</p>'
+        : '<p class="cue-ve-source-note">这是从当前 SillyTavern 真实页面点选出的元素；导出作品会保留选择器和作用范围。</p>';
+    const liveDomInfo = safeSelector(component.currentElementSelector)
+      ? `<section class="cue-ve-live-dom-info"><strong>刚才在预览里点中的真实酒馆页面元素</strong><code>${escapeHTML(component.nodeLabel || '页面元素')}</code><details open><summary>实际 DOM 选择器</summary><code>${escapeHTML(component.currentElementSelector)}</code></details><small>此选择器来自预览区里同源加载的真实 SillyTavern 页面，不是示例页面。</small></section>`
+      : '';
     inspector.innerHTML = `${pendingNote}
-      <div class="cue-ve-inspector-heading"><span class="cue-ve-eyebrow">正在编辑</span><strong>${escapeHTML(target?.label || '区域')}</strong><details><summary>查看页面位置</summary><code>${escapeHTML(target?.selector || '')}</code></details></div>
+      <div class="cue-ve-inspector-heading"><span class="cue-ve-eyebrow">正在编辑 · ${enabledCount}/${PROPERTY_COUNT} 项属性已启用</span><strong>${escapeHTML(target?.label || component.name || '区域')}</strong></div>
+      ${sourceInfo}
+      ${liveDomInfo}
+      ${beginnerGuide(target)}
+      ${renderScopeEditor(component)}
+      ${renderQuickPlacement(component, propertyState)}
       <label class="cue-ve-field cue-ve-field-text">内容名称<input type="text" maxlength="80" data-ve-field="componentName" value="${escapeHTML(component.name)}"></label>
-      <section class="cue-ve-property-group"><h3>外观</h3>
-        ${colorField('backgroundColor', style.backgroundColor)}
-        ${colorField('color', style.color)}
-        ${colorField('borderColor', style.borderColor)}
-        ${rangeField('borderWidth', style.borderWidth, 0, 8, 'px')}
-        ${rangeField('borderRadius', style.borderRadius, 0, 64, 'px')}
-        ${rangeField('fontSize', style.fontSize, 10, 40, 'px')}
-        ${rangeField('padding', style.padding, 0, 40, 'px')}
-        ${rangeField('opacity', style.opacity, 10, 100, '%')}
-        <label class="cue-ve-field">阴影<select data-ve-style="shadow">${Object.entries({ none: '无', soft: '柔和', bold: '明显' }).map(([value, label]) => `<option value="${value}"${style.shadow === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-        <label class="cue-ve-field">字体<select data-ve-style="fontFamily">${Object.entries({ system: '跟随酒馆', serif: '衬线体', sans: '无衬线体' }).map(([value, label]) => `<option value="${value}"${style.fontFamily === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-      </section>
+      <div class="cue-ve-rule-order"><label class="cue-ve-field">规则覆盖顺序<input type="number" min="-10000" max="100000" step="1" data-ve-rule-priority value="${component.priority}"></label><p>数值越大，规则越靠后；相同选择器会合并并按重要性、顺序和声明值处理。不同选择器的实际覆盖仍取决于它们是否匹配同一页面元素。</p></div>
+      <div class="cue-ve-property-groups">${PROPERTY_GROUPS.map((group, groupIndex) => {
+        const active = group.properties.filter((definition) => propertyState?.[definition.key]?.enabled).length;
+        return `<details class="cue-ve-property-group"${groupIndex === 0 ? ' open' : ''}><summary><strong>${escapeHTML(group.label)}</strong><small>${active}/${group.properties.length} 已用</small></summary><div class="cue-ve-property-list">${group.properties.map((definition) => renderCssProperty(definition, propertyState?.[definition.key])).join('')}</div></details>`;
+      }).join('')}</div>
+      ${renderCustomPropertyEditor(component)}
+      ${renderConflictNotice(conflicts)}
       ${renderImageInspector(component)}
-      <div class="cue-ve-inspector-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="reset-style">恢复这个内容的初始样式</button></div>
+      <div class="cue-ve-inspector-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="reset-style">恢复这个区域的默认样式</button></div>
       ${pendingSuggestion?.componentId === component.id ? renderPendingSuggestion() : ''}`;
+  }
+
+  function renderCssProperty(definition, state = {}) {
+    const enabled = state.enabled === true;
+    const value = state.value ?? definition.value;
+    const disabled = enabled ? '' : ' disabled';
+    let control = '';
+    if (definition.type === 'select') {
+      control = `<select data-ve-property-value="${escapeHTML(definition.key)}"${disabled}>${definition.options.map((option) => `<option value="${escapeHTML(option.value)}"${String(value) === option.value ? ' selected' : ''}>${escapeHTML(option.label)}</option>`).join('')}</select>`;
+    } else if (definition.type === 'color') {
+      const safeValue = /^#[\da-f]{3,4}(?:[\da-f]{3,4})?$/i.test(String(value)) ? value : definition.value;
+      control = `<input type="color" data-ve-property-value="${escapeHTML(definition.key)}" value="${escapeHTML(safeValue)}"${disabled}><output data-ve-property-output="${escapeHTML(definition.key)}">${escapeHTML(value)}</output>`;
+    } else if (definition.type === 'number') {
+      control = `<div class="cue-ve-number-control"><input type="number" data-ve-property-value="${escapeHTML(definition.key)}" min="${definition.min}" max="${definition.max}" step="${definition.step}" value="${escapeHTML(value)}"${disabled}>${definition.unit && definition.unit !== 'none' ? `<span>${escapeHTML(definition.unit)}</span>` : ''}</div>`;
+    } else if (definition.type === 'range') {
+      control = `<input type="range" data-ve-property-value="${escapeHTML(definition.key)}" min="${definition.min}" max="${definition.max}" step="${definition.step}" value="${escapeHTML(value)}"${disabled}><output data-ve-property-output="${escapeHTML(definition.key)}">${escapeHTML(value)}%</output>`;
+    } else {
+      control = `<input type="text" data-ve-property-value="${escapeHTML(definition.key)}" maxlength="1200" value="${escapeHTML(value)}" placeholder="${escapeHTML(definition.placeholder || '')}"${disabled}>`;
+    }
+    const valid = !enabled || collectDeclarations({ cssProperties: { [definition.key]: state }, customProperties: [] }).length > 0;
+    return `<div class="cue-ve-property-row${enabled ? ' is-enabled' : ''}">
+      <label class="cue-ve-property-switch"><input type="checkbox" data-ve-property-enabled="${escapeHTML(definition.key)}"${enabled ? ' checked' : ''}><span>${escapeHTML(definition.label)}</span></label>
+      <div class="cue-ve-property-control">${control}</div>
+      <label class="cue-ve-important"><input type="checkbox" data-ve-property-important="${escapeHTML(definition.key)}"${state.important ? ' checked' : ''}${enabled ? '' : ' disabled'}><span>必要时强制优先</span></label>
+      <small class="cue-ve-property-help">${escapeHTML(definition.help || '')}</small>${!valid ? '<small class="cue-ve-property-invalid">当前值无法生成 CSS，请修改后再启用。</small>' : ''}
+    </div>`;
+  }
+
+  function renderCustomPropertyEditor(component) {
+    const properties = normalizeCustomProperties(component.customProperties);
+    const rows = properties.map((item, index) => `<div class="cue-ve-custom-property-row">
+      <label>CSS 属性名<input type="text" data-ve-custom-property="${index}" value="${escapeHTML(item.property)}" placeholder="例如：background-image"></label>
+      <label>属性值<input type="text" data-ve-custom-value="${index}" value="${escapeHTML(item.value)}" placeholder="例如：url(&quot;https://…&quot;)"></label>
+      <label class="cue-ve-important"><input type="checkbox" data-ve-custom-enabled="${index}"${item.enabled ? ' checked' : ''}>写入</label>
+      <label class="cue-ve-important"><input type="checkbox" data-ve-custom-important="${index}"${item.important ? ' checked' : ''}>!important</label>
+      <button type="button" data-ve-action="remove-custom-property" data-index="${index}" aria-label="移除自定义声明">移除</button>
+    </div>`).join('');
+    return `<details class="cue-ve-custom-property-panel"><summary>自定义 CSS 声明（可选）<small>${properties.length} 条</small></summary><p>这里仍按“属性名 + 属性值”填写，不需要写花括号；更完整的 CSS 代码可在高级工具里编辑。</p>${rows || '<p class="cue-ve-empty">还没有自定义声明。</p>'}<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="add-custom-property">添加一条声明</button></details>`;
+  }
+
+  function renderConflictNotice(conflicts) {
+    if (!project().components.length) return '';
+    const summary = conflicts.length
+      ? `<ul>${conflicts.slice(0, 4).map((conflict) => `<li><code>${escapeHTML(conflict.property)}</code>：${escapeHTML(conflict.left.selector)} 与 ${escapeHTML(conflict.right.selector)} 的值不同；当前估算优先为 ${escapeHTML(conflict.winner.selector)}（${conflict.reason === 'important' ? '!important' : conflict.reason === 'priority' ? '规则覆盖顺序' : conflict.reason === 'specificity' ? '选择器权重' : '后写规则'}）。</li>`).join('')}</ul>`
+      : '<p>当前没有检测到已启用且值不同的声明组合。</p>';
+    return `<details class="cue-ve-conflict-panel"><summary>规则整合与潜在覆盖 <small>${conflicts.length ? `检测到 ${conflicts.length} 项` : '暂无冲突'}</small></summary><p>此处是选择器层面的可能覆盖提醒，不代表它们一定命中同一个元素。已将同选择器规则合并；声明默认不加 !important。</p>${summary}</details>`;
+  }
+
+  function renderScopeEditor(component) {
+    const hasSameRole = !!safeSelector(component.sameRoleSelector);
+    const hasCurrent = !!safeSelector(component.currentElementSelector);
+    const selector = componentSelector(component);
+    return `<section class="cue-ve-scope-editor"><h3>要改哪些位置？</h3><p>从真实页面点选后，可只改这一处，或把相同位置应用到同类消息；从目录添加时则按这个选择器匹配的所有位置生效。</p><label class="cue-ve-field">作用范围<select data-ve-component-setting="scope"><option value="all"${component.scope === 'all' ? ' selected' : ''}>所有匹配此区域的位置</option><option value="same-message"${component.scope === 'same-message' ? ' selected' : ''}${hasSameRole ? '' : ' disabled'}>${escapeHTML(component.sameRoleLabel || '同类消息中的此位置')}${hasSameRole ? '' : '（在消息里点选后可用）'}</option><option value="current"${component.scope === 'current' ? ' selected' : ''}${hasCurrent ? '' : ' disabled'}>仅刚才点选的这一处${hasCurrent ? '' : '（需要先在真实页面点选）'}</option></select></label><label class="cue-ve-field">编辑对象<select data-ve-component-setting="pseudoElement"><option value="element"${component.pseudoElement === 'element' ? ' selected' : ''}>元素本体</option><option value="before"${component.pseudoElement === 'before' ? ' selected' : ''}>前置装饰 ::before</option><option value="after"${component.pseudoElement === 'after' ? ' selected' : ''}>后置装饰 ::after</option></select></label><details class="cue-ve-selector-detail"><summary>查看当前实际 CSS 选择器</summary><code>${escapeHTML(selector || '当前没有可用的选择器')}</code></details></section>`;
   }
 
   function renderImageInspector(component) {
     const image = normalizeImageSettings(component, component.targetId);
     const target = TARGET_BY_ID.get(component.targetId);
+    const targetSelector = componentBaseSelector(component) || target?.selector || '';
     const assets = imageAssets();
     const asset = assets.find((item) => item.id === image.imageAssetId);
     const options = assets.map((item) => `<option value="${escapeHTML(item.id)}"${item.id === image.imageAssetId ? ' selected' : ''}>${escapeHTML(item.name || '未命名图片')}${item.url ? ' · HTTPS' : ''}</option>`).join('');
     const treatments = [['background', '铺在选中区域背景'], ['topDecoration', '消息顶部装饰'], ['avatarFrame', '头像透明装饰框']].filter(([value]) => {
-      if (value === 'avatarFrame') return target?.selector.endsWith('.avatar') && !target.selector.endsWith('.avatar img');
-      if (value === 'topDecoration') return /\.mes_(?:block|text)$/.test(target?.selector || '');
+      if (value === 'avatarFrame') return /\.avatar(?:\b|\s|$)/.test(targetSelector) && !/\.avatar\s+img\b/.test(targetSelector);
+      if (value === 'topDecoration') return /\.mes_(?:block|text)\b/.test(targetSelector);
       return true;
     });
     return `<section class="cue-ve-property-group cue-ve-image-group"><h3>图片图源</h3>
@@ -497,58 +1034,220 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function renderPendingSuggestion() {
     if (!pendingSuggestion) return '';
-    const entries = pendingSuggestion.changedKeys.map((key) => `<li><span>${STYLE_LABELS[key]}</span><code>${escapeHTML(String(pendingSuggestion.before[key]))} → ${escapeHTML(String(pendingSuggestion.style[key]))}</code></li>`).join('');
+    const entries = pendingSuggestion.changedKeys.map((key) => {
+      const definition = PROPERTY_DEFINITIONS[key];
+      const before = pendingSuggestion.before[key];
+      const after = pendingSuggestion.cssProperties[key];
+      const oldValue = before?.enabled ? String(before.value) : '未启用';
+      return `<li><span>${escapeHTML(definition?.label || key)}</span><code>${escapeHTML(oldValue)} → ${escapeHTML(String(after?.value ?? ''))}</code></li>`;
+    }).join('');
     return `<section class="cue-ve-proposal"><h3>AI 建议预览</h3><p>${escapeHTML(pendingSuggestion.summary)}</p><ul>${entries}</ul><div><button type="button" class="cue-ve-button" data-ve-action="accept-suggestion">接受并保存</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-suggestion">撤销预览</button></div></section>`;
   }
 
+  const WISH_EXAMPLES = [
+    '把聊天气泡改成半透明磨砂玻璃',
+    '顶部栏换成深蓝渐变，加一条细金边',
+    '角色卡加圆角和悬停阴影',
+  ];
   function renderAssistant() {
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
-    const component = selectedComponent();
     const api = settings().visualEditorApi;
-    inspector.innerHTML = `<div class="cue-ve-assistant">
-      <div class="cue-ve-assistant-intro"><strong>用聊天说你想怎么改</strong><p>助手只会建议颜色、圆角、间距等属性；画布先预览，你点“接受并保存”后才写入项目。不会执行 AI 生成的代码。</p></div>
-      <details class="cue-ve-api-settings"><summary>连接 AI 服务</summary>
-        <label class="cue-ve-field">Chat Completions API 地址<input type="url" data-ve-api="endpoint" value="${escapeHTML(api.endpoint)}" placeholder="https://服务地址/v1/chat/completions" autocomplete="url"></label>
-        <label class="cue-ve-field">模型名称<input type="text" data-ve-api="model" value="${escapeHTML(api.model)}" placeholder="填写服务支持的模型名" autocomplete="off"></label>
-        <label class="cue-ve-field">API Key（只在此编辑台打开时保留）<input type="password" data-ve-api="key" value="${escapeHTML(apiKey)}" placeholder="可留空；不会保存或导出" autocomplete="off"></label>
-        <p>问题、最近几轮视觉编辑对话、选中区域和属性值会发给你配置的 API。Key 只留在当前页面内存中，关闭编辑台即清除。</p>
-      </details>
-      <div class="cue-ve-chat-log" data-ve="chat-log" aria-live="polite">${chatTurns.length ? chatTurns.map((turn) => `<div class="cue-ve-chat-turn is-${turn.role}"><b>${turn.role === 'user' ? '你' : '编辑助手'}</b><p>${escapeHTML(turn.text)}</p></div>`).join('') : '<p class="cue-ve-empty">例如：“把选中的消息气泡改成淡蓝色，圆角再大一些。”</p>'}</div>
-      <div class="cue-ve-chat-error" data-ve="assistant-status" role="status"></div>
-      ${pendingSuggestion ? renderPendingSuggestion() : ''}
-      <form data-ve="assistant-form" class="cue-ve-chat-form"><label for="cue-ve-chat-input">调整想法</label><textarea id="cue-ve-chat-input" rows="3" maxlength="1200" placeholder="告诉助手你想怎么调整…"${component ? '' : ' disabled'}></textarea><button type="submit" class="cue-ve-button"${!component || isRequesting ? ' disabled' : ''}>${isRequesting ? '正在想…' : '询问并预览'}</button></form>
+    const configured = !!(String(api.endpoint || '').trim() && String(api.model || '').trim());
+    const component = selectedComponent();
+    const selector = component ? componentSelector(component) : '';
+    const log = chatTurns.length
+      ? chatTurns.map((turn) => `<div class="cue-ve-chat-turn is-${turn.role}"><b>${turn.role === 'user' ? '你的许愿' : 'AI 草稿'}</b><p>${escapeHTML(turn.text)}</p></div>`).join('')
+      : `<div class="cue-ve-wish-empty"><strong>说出想法就行，不用懂代码</strong><p>点一句示例，或者直接写下你想改成的样子。</p><div class="cue-ve-wish-examples" aria-label="许愿示例">${WISH_EXAMPLES.map((item) => `<button type="button" data-ve-wish="${escapeHTML(item)}">${escapeHTML(item)}</button>`).join('')}</div></div>`;
+    inspector.innerHTML = `<div class="cue-ve-assistant cue-ve-code-assistant cue-ve-wish">
+      <div class="cue-ve-wish-scroll">
+        <div class="cue-ve-assistant-intro"><strong>对 AI 许愿 · 说出想法就能改</strong><p>AI 会读取当前 CSS / JS 和预览里的真实酒馆页面，写好草稿先给你看；可以接着追问“刚才那个再亮一点”。</p></div>
+        <details class="cue-ve-api-settings"${configured ? '' : ' open'}><summary>${configured ? 'AI 服务已配置（点这里可修改）' : '第一次用：先填你的 AI 服务'}</summary>
+          <label class="cue-ve-field">Chat Completions API 地址<input type="url" data-ve-api="endpoint" value="${escapeHTML(api.endpoint)}" placeholder="https://服务地址/v1/chat/completions" autocomplete="url"></label>
+          <label class="cue-ve-field">模型名称<input type="text" data-ve-api="model" value="${escapeHTML(api.model)}" placeholder="填写服务支持的模型名" autocomplete="off"></label>
+          <label class="cue-ve-field">API Key（只在此工作台打开时保留）<input type="password" data-ve-api="key" value="${escapeHTML(apiKey)}" placeholder="可留空；不会保存或导出" autocomplete="off"></label>
+          <p>会发送你的问题、当前 CSS / JS、酒馆版本、视口和选区；不会读取或发送酒馆聊天消息正文。请求发往你填写的 API 服务。</p>
+        </details>
+        <details class="cue-ve-ai-context" aria-label="即将提供给 AI 的工作台上下文"><summary>AI 能看到的真实上下文</summary><span>酒馆：${escapeHTML(hostVersion())}</span><span>设备布局：${escapeHTML(workbenchMode())} · ${Math.round(viewportWidth())}×${Math.round(viewportHeight())}</span><span>选中区域：${escapeHTML(component?.name || '尚未选中；可先到真实预览页点选')}</span>${selector ? `<code>${escapeHTML(selector)}</code>` : ''}</details>
+        ${renderCodeDraftActions()}
+        <div class="cue-ve-chat-log" data-ve="chat-log" aria-live="polite">${log}</div>
+        <div class="cue-ve-chat-error" data-ve="assistant-status" role="status"></div>
+        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：CSS 临时显示在真实酒馆页面，JS 需在代码页点“运行 JS”；检查后接受或丢弃。</p>
+      </div>
+      <form data-ve="assistant-form" class="cue-ve-chat-form cue-ve-wish-form"><label for="cue-ve-chat-input">你想把酒馆改成什么样？</label><textarea id="cue-ve-chat-input" rows="3" maxlength="3000" placeholder="例如：聊天气泡改成半透明磨砂玻璃，字再亮一点…"></textarea><button type="submit" class="cue-ve-button"${isRequesting ? ' disabled' : ''}>${isRequesting ? '正在读取上下文并生成…' : '许愿并生成代码'}</button></form>
     </div>`;
-    const log = inspector.querySelector('[data-ve="chat-log"]');
-    if (log) log.scrollTop = log.scrollHeight;
+    const node = inspector.querySelector('[data-ve="chat-log"]');
+    if (node && chatTurns.length) node.scrollTop = node.scrollHeight;
+  }
+
+  function cssSearchSource() {
+    return [generateCss(), project().customCss].filter(Boolean).join('\n\n');
+  }
+
+  function refreshCssSearchSummary() {
+    const output = root?.querySelector('[data-ve="css-search-result"]');
+    if (!output) return;
+    if (!cssSearchQuery.trim()) { output.textContent = '输入关键词后点“查找下一处”。'; return; }
+    const matches = findCssMatches(cssSearchSource(), cssSearchQuery.trim());
+    output.textContent = matches.length ? `共找到 ${matches.length} 处；点“查找下一处”可逐条查看。` : '没有找到匹配内容。';
+  }
+
+  function findNextCssMatch() {
+    const query = cssSearchQuery.trim();
+    if (!query) { setStatus('先输入要找的 CSS 属性、选择器或代码片段。', true); return; }
+    const generated = generateCss();
+    const source = [generated, project().customCss].filter(Boolean).join('\n\n');
+    const matches = findCssMatches(source, query);
+    if (!matches.length) { refreshCssSearchSummary(); setStatus('没有找到匹配的 CSS 代码。'); return; }
+    const index = cssSearchIndex % matches.length;
+    const match = matches[index];
+    cssSearchIndex = index + 1;
+    const selectorInput = root?.querySelector('[data-ve-css-selector]');
+    if (selectorInput && match.selector) { cssInsertSelector = match.selector; selectorInput.value = cssInsertSelector; }
+    const output = root?.querySelector('[data-ve="css-search-result"]');
+    if (output) output.textContent = `第 ${index + 1}/${matches.length} 处 · 第 ${match.lineNumber} 行 · ${match.selector || '代码/注释'}\n${match.line.trim()}`;
+    const generatedBox = root?.querySelector('[data-ve="generated-css"]');
+    if (generatedBox && match.offset < generated.length) {
+      generatedBox.focus();
+      generatedBox.setSelectionRange(match.offset, match.offset + query.length);
+    } else {
+      const customBox = root?.querySelector('[data-ve-code="customCss"]');
+      const offset = match.offset - generated.length - (generated ? 2 : 0);
+      if (customBox && offset >= 0) { customBox.focus(); customBox.setSelectionRange(offset, offset + query.length); }
+    }
+  }
+
+  function useSelectedSelectorForInsert() {
+    const component = selectedComponent();
+    if (!component) { setStatus('先选中一个页面区域，再使用它的 CSS 选择器。', true); return; }
+    cssInsertSelector = componentSelector(component);
+    const input = root?.querySelector('[data-ve-css-selector]');
+    if (input) input.value = cssInsertSelector;
+    setStatus('已填入当前选中区域的有效 CSS 选择器；插入后只保存到本地作品。');
+  }
+
+  function insertCssDeclarationFromTool() {
+    const selectorInput = root?.querySelector('[data-ve-css-selector]');
+    const propertyInput = root?.querySelector('[data-ve-css-property]');
+    const valueInput = root?.querySelector('[data-ve-css-value]');
+    const selector = safeSelector(selectorInput?.value || cssInsertSelector);
+    const property = String(propertyInput?.value || '').trim();
+    const value = String(valueInput?.value || '').trim();
+    if (!selector) { setStatus('请填写有效的 CSS 选择器，或先从当前选中区域带入。', true); return; }
+    try {
+      const next = insertDeclaration(project().customCss, selector, property, value);
+      if (next.length > MAX_CUSTOM_CSS) throw new Error('插入后的 CSS 超出本地作品保存上限。');
+      cssInsertSelector = selector;
+      cssInsertProperty = property;
+      cssInsertValue = value;
+      setCode('customCss', next);
+      renderCode();
+      setStatus(`已把 ${property} 插入“自己补充的 CSS”；可在当前页面临时预览，或导出本地文件。`);
+    } catch (error) { setStatus(error?.message || '这条 CSS 声明无法插入。', true); }
+  }
+
+  function codeValue(key) {
+    if (key === 'customCss' && pendingCodeDraft?.hasCss) return pendingCodeDraft.customCss;
+    if (key === 'customJs' && pendingCodeDraft?.hasJs) return pendingCodeDraft.customJs;
+    return project()[key] || '';
+  }
+
+  function updateCodeValue(key, value) {
+    const textValue = String(value || '').slice(0, key === 'customCss' ? MAX_CUSTOM_CSS : MAX_CUSTOM_JS);
+    if (pendingCodeDraft && ((key === 'customCss' && pendingCodeDraft.hasCss) || (key === 'customJs' && pendingCodeDraft.hasJs))) {
+      pendingCodeDraft[key] = textValue;
+      if (key === 'customCss') updatePreview();
+      const count = root?.querySelector('[data-ve="code-char-count"]');
+      if (count) count.textContent = `${textValue.length.toLocaleString()} 字`;
+      setStatus('你正在编辑未保存的 AI 草稿；点“接受并保存”才会写入本地作品。');
+      return;
+    }
+    setCode(key, textValue);
+    const count = root?.querySelector('[data-ve="code-char-count"]');
+    if (count) count.textContent = `${textValue.length.toLocaleString()} 字`;
+  }
+
+  function renderCodeDraftActions(showOpenCode = activeTab !== 'code') {
+    if (!pendingCodeDraft) return '';
+    const items = [pendingCodeDraft.hasCss ? 'CSS 草稿' : '', pendingCodeDraft.hasJs ? 'JavaScript 草稿' : ''].filter(Boolean).join(' + ');
+    const openCode = showOpenCode ? '<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-code-draft">去代码页检查</button>' : '';
+    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 尚未保存</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（${escapeHTML(items)}）</p><p>CSS 草稿已临时放到真实酒馆页面预览；JavaScript 只有点“运行 JS”才会执行。</p><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">接受并保存到作品</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openCode}</div></section>`;
+  }
+
+  function findNextCodeMatch() {
+    const query = String(cssSearchQuery || '').trim();
+    const editor = root?.querySelector('#cue-ve-code-editor');
+    if (!query || !editor) { setStatus('先输入要查找的文字，再选择 CSS 或 JavaScript 代码页。', true); return; }
+    const source = editor.value.toLocaleLowerCase();
+    const from = Math.max(0, Math.min(codeSearchOffset, source.length));
+    let offset = source.indexOf(query.toLocaleLowerCase(), from);
+    if (offset < 0 && from > 0) offset = source.indexOf(query.toLocaleLowerCase(), 0);
+    if (offset < 0) { setStatus(`当前 ${codeLanguage === 'js' ? 'JavaScript' : 'CSS'} 里没有找到“${query}”。`); return; }
+    codeSearchOffset = offset + query.length;
+    editor.focus();
+    editor.setSelectionRange(offset, offset + query.length);
+    setStatus(`已定位到当前代码第 ${source.slice(0, offset).split('\n').length} 行。`);
+  }
+
+  function acceptCodeDraft() {
+    if (!pendingCodeDraft) return;
+    const current = project();
+    if (pendingCodeDraft.hasCss) current.customCss = pendingCodeDraft.customCss;
+    if (pendingCodeDraft.hasJs) current.customJs = pendingCodeDraft.customJs;
+    const summary = pendingCodeDraft.summary;
+    pendingCodeDraft = null;
+    save();
+    updatePreview();
+    renderAll();
+    setStatus(`已接受 AI 草稿并保存到本地作品：${summary}`);
+  }
+
+  function discardCodeDraft() {
+    if (!pendingCodeDraft) return;
+    pendingCodeDraft = null;
+    updatePreview();
+    renderAll();
+    setStatus('已丢弃 AI 草稿；原有 CSS / JavaScript 代码和作品设置保持不变。');
   }
 
   function renderCode() {
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
-    const current = project();
-    inspector.innerHTML = `<div class="cue-ve-code-panel">
-      <p>日常调整请在“属性”里点选控件；这里可以直接编辑、保存并导出 CSS / JS 文本。</p>
-      <label class="cue-ve-field">由属性生成的 CSS（自动更新）<textarea rows="10" readonly data-ve="generated-css">${escapeHTML(generateCss())}</textarea></label>
-      <label class="cue-ve-field">自定义 CSS（保存后用于预览和可选的真实页面试用）<textarea rows="8" spellcheck="false" data-ve-code="customCss" placeholder="/* 可以在这里补充自己的 CSS */">${escapeHTML(current.customCss)}</textarea></label>
-      <label class="cue-ve-field">自定义 JavaScript（保存与导出；手动在隔离画布预览）<textarea rows="8" spellcheck="false" data-ve-code="customJs" placeholder="// 把自己的脚本内容保存在项目里">${escapeHTML(current.customJs)}</textarea></label>
+    const key = codeLanguage === 'js' ? 'customJs' : 'customCss';
+    const value = codeValue(key);
+    const pending = !!pendingCodeDraft;
+    const running = !!sitePreview?.scriptActive;
+    const languageLabel = codeLanguage === 'js' ? 'JavaScript' : 'CSS';
+    const savedCss = generateCss();
+    inspector.innerHTML = `<div class="cue-ve-code-panel cue-ve-code-workbench">
+      <header class="cue-ve-code-heading"><strong>代码工作区</strong><span data-ve="code-char-count">${value.length.toLocaleString()} 字</span></header>
+      <p class="cue-ve-code-intro">右侧直接编辑 CSS / JavaScript，中央显示当前真实 SillyTavern 页面。CSS 输入后即时临时预览；自动生成的 CSS 可折叠查看。保存与文件导入 / 导出都由你控制。</p>
+      <div class="cue-ve-code-tabs" role="tablist" aria-label="选择代码类型"><button type="button" data-ve-code-tab="css" aria-pressed="${codeLanguage === 'css'}">CSS 样式</button><button type="button" data-ve-code-tab="js" aria-pressed="${codeLanguage === 'js'}">JavaScript 交互</button></div>
+      <div class="cue-ve-code-search"><label class="cue-ve-field">在当前 ${languageLabel} 中查找<input type="search" data-ve-code-search value="${escapeHTML(cssSearchQuery)}" placeholder="输入要查找的代码或选择器"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-code-next">查找下一处</button></div>
+      <label class="cue-ve-field cue-ve-code-editor-label">${languageLabel} 代码（${pending ? 'AI 未保存草稿' : '输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="${key}" placeholder="${codeLanguage === 'css' ? '例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。' : '例如：\napi.setStyle(\'#top-bar\', \'border-bottom\', \'3px solid #7ba7d8\');\n\n只有点“运行 JS”后，代码才会在当前真实酒馆页面执行。'}">${escapeHTML(value)}</textarea></label>
       <div class="cue-ve-code-actions">
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="preview-js">在隔离画布预览 JS</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="stop-preview-js">结束 JS 预览</button>
-        <button type="button" class="cue-ve-button" data-ve-action="apply-tavern-css">写入酒馆自定义 CSS</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="copy-css">复制 CSS</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="download-css">下载 CSS</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-css">导入 CSS 文件</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="download-js">下载 JS</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-js">导入 JS 文件</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-project">导入项目</button>
+        <button type="button" class="cue-ve-button" data-ve-action="save-code"${pending ? ' disabled' : ''}>保存代码</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="refresh-code-preview">更新 CSS 预览</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="preview-js">运行 JS 到真实页面</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="stop-preview-js"${running ? '' : ' disabled'}>停止 JS</button>
+        <button type="button" class="cue-ve-button" data-ve-action="download-css">导出完整 CSS 到本地</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-css">从本地导入 CSS</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="download-js">导出 JS 到本地</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-js">从本地导入 JS</button>
       </div>
-      <p class="cue-ve-code-warning">导入 CSS/JS 会替换当前对应代码框并保存到项目。JS 只有点击“在隔离画布预览 JS”后才运行在隔离示例页，不能访问酒馆真实页面；再次点击会刷新预览。写入酒馆时只更新本项目 CSS 标记块，其余自定义 CSS 会保留。</p>
-      <p class="cue-ve-code-warning">真实页面试用会把生成的 CSS 和自定义 CSS 注入当前酒馆页面；自定义代码只应使用你信任的内容。AI 只能提议已限制的属性，不会生成或运行代码。</p>
+      <p class="cue-ve-code-warning">全局 CSS 仅能通过本地文件导入 / 导出；不会写入或修改酒馆的 #customCSS。退出工作台会清理 CSS 临时预览。</p>
+      <p class="cue-ve-code-warning">运行 JS 会在当前真实酒馆页面、以页面当前权限执行。只运行你自己编写或信任的代码。点“停止 JS”会移除由工作台 API 创建的样式、定时器，并尽力恢复 API 登记的属性/文字/类名；直接 DOM 改动、网络请求、存储或全局变量等副作用无法保证自动恢复，需要时请刷新酒馆页面。</p>
+      ${running ? '<p class="cue-ve-runtime-active" data-ve="js-runtime-state">JS 正在当前真实酒馆页面运行；可随时点“停止 JS”。</p>' : '<p class="cue-ve-runtime-idle" data-ve="js-runtime-state">JS 尚未运行。编辑或 AI 生成的脚本都不会自动执行。</p>'}
+      ${renderCodeDraftActions()}
+      <details class="cue-ve-generated-code"><summary>查看由辅助属性生成的 CSS（${savedCss.length.toLocaleString()} 字）</summary><p>这部分由“辅助工具”里的属性设置生成；你的手写 CSS 会排在它后面，适合覆盖前面的默认规则。</p><textarea rows="9" readonly spellcheck="false" data-ve="generated-css">${escapeHTML(savedCss)}</textarea></details>
+      <details class="cue-ve-css-tools"><summary>CSS 查找与声明插入（可选）</summary><p>在生成代码和手写 CSS 中查找选择器、属性或片段，再把一条声明插入到手写 CSS。</p><label class="cue-ve-field">查找 CSS<input type="search" data-ve-css-search value="${escapeHTML(cssSearchQuery)}" placeholder="例如：border-radius、#top-settings-holder"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-css-next">查找下一处</button><output data-ve="css-search-result" aria-live="polite">输入关键词后点“查找下一处”。</output><label class="cue-ve-field">要插入到哪个选择器<input type="text" data-ve-css-selector value="${escapeHTML(cssInsertSelector)}" placeholder="也可以使用当前点选区域"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="use-selected-selector">使用当前选中区域</button><div class="cue-ve-css-insert-fields"><label class="cue-ve-field">CSS 属性名<input type="text" data-ve-css-property value="${escapeHTML(cssInsertProperty)}" placeholder="例如：border-radius"></label><label class="cue-ve-field">属性值<input type="text" data-ve-css-value value="${escapeHTML(cssInsertValue)}" placeholder="例如：16px"></label></div><button type="button" class="cue-ve-button" data-ve-action="insert-css-declaration">插入到手写 CSS</button></details>
+      <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-project">导入可编辑作品包</button>
     </div>`;
+    refreshCssSearchSummary();
   }
 
   function renderInspector() {
+    root?.querySelector('[data-ve="inspector"]')?.classList.toggle('is-wish', activeTab === 'assistant');
     root?.querySelectorAll('[data-ve-tab]').forEach((button) => {
       const active = button.dataset.veTab === activeTab;
       button.setAttribute('aria-selected', String(active));
@@ -556,23 +1255,142 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     });
     if (activeTab === 'assistant') renderAssistant();
     else if (activeTab === 'code') renderCode();
+    else if (activeTab === 'work') renderCreatorInfo();
     else renderPropertyInspector();
   }
 
   function renderAll() {
     if (!root) return;
     const current = project();
+    syncWorkspaceState();
     root.querySelector('[data-ve-field="projectName"]').value = current.name;
-    root.querySelector('[data-ve-field="liveEnabled"]').checked = current.liveEnabled;
     root.querySelectorAll('[data-ve-device]').forEach((button) => {
       button.classList.toggle('is-active', button.dataset.veDevice === current.device);
       button.setAttribute('aria-pressed', String(button.dataset.veDevice === current.device));
     });
     renderComponentList();
+    renderDecorationList();
     renderTargetCatalog();
-    root.querySelector('[data-ve="preview-target-label"]').textContent = selectedComponent()?.name || '点选画布里的内容开始编辑';
+    root.querySelector('[data-ve="preview-target-label"]').textContent = selectedDecoration()?.name || selectedComponent()?.name || '点选画布里的内容开始编辑';
     renderInspector();
     updatePreview();
+  }
+
+  function selectDecoration(decorationId) {
+    const current = project();
+    if (!current.decorations.some((item) => item.id === decorationId)) return;
+    current.selectedDecorationId = decorationId;
+    current.selectedId = '';
+    pendingSuggestion = null;
+    activeTab = 'properties';
+    focusEditorForSelection();
+    save();
+    renderAll();
+  }
+
+  function createDecoration(asset, name = '') {
+    if (!asset?.id) throw new Error('图源没有成功保存到素材库。');
+    const current = project();
+    if (current.decorations.length >= MAX_DECORATIONS) throw new Error(`一个作品最多添加 ${MAX_DECORATIONS} 张自由贴图。`);
+    const decoration = normalizeDecoration({
+      id: makeId(), name: name || asset.name || '新贴图', imageAssetId: asset.id,
+      x: 8 + (current.decorations.length % 4) * 5, y: 12 + (current.decorations.length % 4) * 6, width: 32, opacity: 100,
+    }, current.decorations.length);
+    current.decorations.push(decoration);
+    current.selectedId = '';
+    current.selectedDecorationId = decoration.id;
+    activeTab = 'properties';
+    focusEditorForSelection();
+    save();
+    renderAll();
+    setStatus(`“${decoration.name}”已放进画布；可继续调位置、大小、透明度，并导出为作品包。`);
+  }
+
+  async function addDecorationFromFile(file) {
+    if (!file) return;
+    if (typeof addImageFromFile !== 'function') { setStatus('本地素材库暂不可用；请先回到扩展设置导入图源。', true); return; }
+    try {
+      const asset = await addImageFromFile(file);
+      createDecoration(asset, file.name || asset.name);
+    } catch (error) { setStatus(error?.message || '图片导入失败。', true); }
+  }
+
+  async function addDecorationFromUrl() {
+    const input = root?.querySelector('[data-ve-field="decoration-url"]');
+    const url = String(input?.value || '').trim();
+    if (!url) { setStatus('先粘贴可直接打开图片的 HTTPS 直链。', true); return; }
+    if (typeof addImageFromUrl !== 'function') { setStatus('当前客户端的在线图源导入暂不可用。', true); return; }
+    try {
+      const asset = await addImageFromUrl(url, '在线自由贴图');
+      if (input) input.value = '';
+      createDecoration(asset, asset.name || '在线自由贴图');
+    } catch (error) { setStatus(error?.message || '在线图源导入失败。', true); }
+  }
+
+  function removeDecoration(decorationId) {
+    const current = project();
+    const index = current.decorations.findIndex((item) => item.id === decorationId);
+    if (index < 0) return;
+    current.decorations.splice(index, 1);
+    if (current.selectedDecorationId === decorationId) current.selectedDecorationId = '';
+    save();
+    renderAll();
+    setStatus('这张贴图已从作品移除；素材库中的原图保留。');
+  }
+
+  function moveDecoration(decorationId, direction) {
+    const current = project();
+    const index = current.decorations.findIndex((item) => item.id === decorationId);
+    const nextIndex = index + (direction === 'up' ? -1 : 1);
+    if (index < 0 || nextIndex < 0 || nextIndex >= current.decorations.length) return;
+    [current.decorations[index], current.decorations[nextIndex]] = [current.decorations[nextIndex], current.decorations[index]];
+    save();
+    renderAll();
+    setStatus('图层叠放顺序已调整，并同步更新 CSS。');
+  }
+
+  function updateDecoration(key, rawValue) {
+    const current = project();
+    const decoration = current.decorations.find((item) => item.id === current.selectedDecorationId);
+    if (!decoration || !['name', 'imageAssetId', 'x', 'y', 'width', 'opacity'].includes(key)) return;
+    const next = normalizeDecoration({ ...decoration, [key]: rawValue }, current.decorations.indexOf(decoration));
+    Object.assign(decoration, next);
+    save();
+    const output = root?.querySelector(`[data-ve-decoration-output="${key}"]`);
+    if (output) output.textContent = `${decoration[key]}${['x', 'y', 'width', 'opacity'].includes(key) ? '%' : ''}`;
+    if (key === 'imageAssetId') renderInspector();
+    renderDecorationList();
+    const label = root?.querySelector('[data-ve="preview-target-label"]');
+    if (label) label.textContent = decoration.name;
+    updatePreview();
+    if (activeTab === 'code') renderCode();
+  }
+
+  function setPlacementMode(mode) {
+    const component = selectedComponent();
+    if (!component) return;
+    const state = normalizePropertyState(component.cssProperties);
+    const set = (key, value, enabled) => { state[key].value = value; state[key].enabled = enabled; };
+    if (mode === 'fixed') {
+      set('position', 'fixed', true); set('top', '12vh', true); set('left', '12vw', true);
+      set('width', '40vw', true); set('z-index', 20, true);
+      set('right', 'auto', false); set('bottom', 'auto', false);
+    } else {
+      for (const key of ['position', 'top', 'left', 'width', 'z-index', 'right', 'bottom']) set(key, key === 'position' ? 'static' : PROPERTY_DEFINITIONS[key]?.value ?? '', false);
+    }
+    component.cssProperties = state;
+    pendingSuggestion = null;
+    save(); renderAll();
+    setStatus(mode === 'fixed' ? '已切换为自由定位；用下面的滑杆调整屏幕位置和区域宽度。' : '已恢复酒馆原排版；定位声明已从生成规则关闭。');
+  }
+
+  function updatePlacementRange(key, rawValue) {
+    const units = { left: 'vw', top: 'vh', width: 'vw' };
+    const value = Math.round(Number(rawValue));
+    if (!Number.isFinite(value)) return;
+    updateSelectedProperty(key, 'value', units[key] ? `${value}${units[key]}` : value);
+    const output = root?.querySelector(`[data-ve-placement-output="${key}"]`);
+    if (output) output.textContent = `${value}${units[key] ? '%' : ''}`;
   }
 
   function selectComponent(componentId) {
@@ -580,15 +1398,41 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (!current.components.some((item) => item.id === componentId)) return;
     if (pendingSuggestion?.componentId !== componentId) pendingSuggestion = null;
     current.selectedId = componentId;
+    current.selectedDecorationId = '';
+    focusEditorForSelection();
     save();
     renderAll();
   }
 
-  function addTarget(targetId) {
-    const target = TARGET_BY_ID.get(targetId);
-    if (!target) return;
+  function updateComponentSetting(key, value) {
+    const component = selectedComponent();
+    if (!component) return;
+    if (key === 'scope') {
+      if (!['all', 'same-message', 'current'].includes(value)) return;
+      if (value === 'same-message' && !safeSelector(component.sameRoleSelector)) { setStatus('先在真实页面的消息区域点选，才能按同类消息应用。', true); return; }
+      if (value === 'current' && !safeSelector(component.currentElementSelector)) { setStatus('先在真实页面点选一个具体元素，才能只改这一处。', true); return; }
+      component.scope = value;
+    } else if (key === 'pseudoElement') {
+      if (!['element', 'before', 'after'].includes(value)) return;
+      component.pseudoElement = value;
+    } else return;
+    pendingSuggestion = null;
+    save();
+    renderAll();
+    setStatus(key === 'scope' ? '作用范围已更新，生成 CSS 与临时预览同步刷新。' : '编辑对象已更新，生成 CSS 与临时预览同步刷新。');
+  }
+
+  function addTarget(targetId, selection = null) {
+    const requestedTargetId = String(targetId || '');
+    const target = TARGET_BY_ID.get(requestedTargetId);
+    const selectorOverride = safeSelector(selection?.selector) || safeSelector(target?.selector);
+    if (!selectorOverride) return;
+    const currentElementSelector = safeSelector(selection?.liveSelector);
+    const sameRoleSelector = safeSelector(selection?.sameRoleSelector);
     const current = project();
-    const existing = current.components.find((item) => item.targetId === targetId);
+    const existing = current.components.find((item) => (target ? item.targetId === target.id : !TARGET_BY_ID.has(String(item.targetId || '')))
+      && componentBaseSelector(item) === selectorOverride
+      && safeSelector(item.currentElementSelector) === currentElementSelector);
     if (existing) {
       selectComponent(existing.id);
       setStatus(`“${existing.name}”已经在项目中，已选中它。`);
@@ -598,12 +1442,25 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       setStatus(`一个项目最多添加 ${MAX_COMPONENTS} 项。`, true);
       return;
     }
-    const component = { id: makeId(), targetId, name: target.label.split(/[，。；]/)[0].slice(0, 80), style: targetDefaults(targetId), ...defaultImageSettings(targetId) };
+    const lastPriority = current.components.reduce((highest, item) => Math.max(highest, Number(item.priority) || 0), -10);
+    const safeTargetId = target?.id || `live-${makeId()}`;
+    const componentName = String(target?.label || `页面点选元素 ${current.components.length + 1}`).split(/[，。；]/)[0].slice(0, 80);
+    const component = {
+      id: makeId(), targetId: safeTargetId, name: componentName,
+      nodeLabel: String(selection?.nodeLabel || '').slice(0, 100),
+      priority: lastPriority + 10, style: targetDefaults(safeTargetId),
+      selectorOverride, currentElementSelector, sameRoleSelector,
+      sameRoleLabel: ['同类用户消息', '同类角色消息'].includes(selection?.sameRoleLabel) ? selection.sameRoleLabel : '',
+      scope: 'all', pseudoElement: 'element',
+      cssProperties: defaultPropertyState(), customProperties: [], ...defaultImageSettings(safeTargetId),
+    };
     current.components.push(component);
     current.selectedId = component.id;
+    current.selectedDecorationId = '';
+    focusEditorForSelection();
     save();
     renderAll();
-    setStatus(`已添加“${component.name}”；右侧可以编辑它的颜色、圆角和间距。`);
+    setStatus(`已添加“${component.name}”；右侧可编辑 ${PROPERTY_COUNT} 项属性，改动会实时生成 CSS。`);
   }
 
   function removeComponent(componentId) {
@@ -616,6 +1473,19 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     save();
     renderAll();
     setStatus('已从这个项目移除该内容；不会删除酒馆页面或素材。');
+  }
+
+  function updateCreatorField(key, rawValue) {
+    const current = project();
+    const creator = normalizeCreator(current.creator);
+    if (!['author', 'description', 'tags', 'shareNote', 'coverAssetId'].includes(key)) return;
+    if (key === 'tags') creator.tags = normalizeCreator({ tags: String(rawValue || '').split(/[,，#\n]+/) }).tags;
+    else creator[key] = String(rawValue || '').slice(0, key === 'description' ? 800 : key === 'shareNote' ? 500 : key === 'coverAssetId' ? 100 : 80);
+    current.creator = normalizeCreator(creator);
+    save();
+    if (key === 'coverAssetId') renderCreatorInfo();
+    const heading = root?.querySelector('.cue-ve-work-card h2');
+    if (heading) heading.textContent = current.name;
   }
 
   function updateSelectedStyle(key, rawValue) {
@@ -633,6 +1503,75 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       if (out) out.textContent = component.style[key];
     }
     renderComponentList();
+    updatePreview();
+    if (activeTab === 'code') renderCode();
+  }
+
+  function updateSelectedProperty(key, field, rawValue) {
+    const component = selectedComponent();
+    if (!component || !PROPERTY_DEFINITIONS[key]) return;
+    const editingDraft = pendingSuggestion?.componentId === component.id;
+    const nextProperties = normalizePropertyState(editingDraft ? pendingSuggestion.cssProperties : component.cssProperties);
+    const state = nextProperties[key];
+    if (field === 'value') state.value = rawValue;
+    else if (field === 'enabled') state.enabled = rawValue === true;
+    else if (field === 'important') state.important = rawValue === true;
+    if (editingDraft) pendingSuggestion.cssProperties = nextProperties;
+    else { component.cssProperties = nextProperties; save(); }
+    if (field === 'value') {
+      const output = root?.querySelector(`[data-ve-property-output="${key}"]`);
+      if (output) output.textContent = `${rawValue}${PROPERTY_DEFINITIONS[key].type === 'range' ? '%' : ''}`;
+    }
+    if (field !== 'value') renderInspector();
+    renderComponentList();
+    updatePreview();
+    if (activeTab === 'code') renderCode();
+    if (editingDraft) setStatus('预览草稿已调整；点击“接受并保存”后才会写入项目。');
+  }
+
+  function updateCustomProperty(index, field, value) {
+    const component = selectedComponent();
+    if (!component) return;
+    component.customProperties = normalizeCustomProperties(component.customProperties);
+    if (!component.customProperties[index]) return;
+    if (field === 'enabled' || field === 'important') component.customProperties[index][field] = value === true;
+    else component.customProperties[index][field] = String(value || '').slice(0, field === 'property' ? 80 : 1200);
+    save();
+    updatePreview();
+    if (activeTab === 'code') renderCode();
+  }
+
+  function updateSelectedPriority(rawValue) {
+    const component = selectedComponent();
+    if (!component) return;
+    component.priority = normalizePriority(rawValue, component.priority);
+    const input = root?.querySelector('[data-ve-rule-priority]');
+    if (input) input.value = String(component.priority);
+    save();
+    renderComponentList();
+    updatePreview();
+    if (activeTab === 'code') renderCode();
+  }
+
+  function addCustomProperty() {
+    const component = selectedComponent();
+    if (!component) return;
+    component.customProperties = normalizeCustomProperties(component.customProperties);
+    if (component.customProperties.length >= 80) { setStatus('每个区域最多添加 80 条自定义声明。', true); return; }
+    component.customProperties.push({ property: 'background-color', value: '#ffffff', enabled: false, important: false });
+    save();
+    renderInspector();
+    setStatus('已添加一条自定义声明；填写属性名和值后再勾选“写入”。');
+  }
+
+  function removeCustomProperty(index) {
+    const component = selectedComponent();
+    if (!component) return;
+    component.customProperties = normalizeCustomProperties(component.customProperties);
+    if (!Number.isInteger(index) || index < 0 || index >= component.customProperties.length) return;
+    component.customProperties.splice(index, 1);
+    save();
+    renderInspector();
     updatePreview();
     if (activeTab === 'code') renderCode();
   }
@@ -686,7 +1625,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (!pendingSuggestion) return;
     const component = project().components.find((item) => item.id === pendingSuggestion.componentId);
     if (!component) { pendingSuggestion = null; renderAll(); return; }
-    component.style = normalizeStyle(pendingSuggestion.style);
+    component.cssProperties = normalizePropertyState(pendingSuggestion.cssProperties);
     const summary = pendingSuggestion.summary;
     pendingSuggestion = null;
     activeTab = 'properties';
@@ -707,10 +1646,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (key === 'customCss') current.customCss = String(value || '').slice(0, MAX_CUSTOM_CSS);
     if (key === 'customJs') current.customJs = String(value || '').slice(0, MAX_CUSTOM_JS);
     save();
-    if (key === 'customCss') {
-      updatePreview();
-      if (current.liveEnabled) applyLiveStyles();
-    }
+    if (key === 'customCss') updatePreview();
     setStatus(`${key === 'customCss' ? 'CSS' : 'JavaScript'} 已保存到本设备项目。`);
   }
 
@@ -724,30 +1660,27 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function startScriptPreview() {
-    const scriptFrame = root?.querySelector('[data-ve="script-frame"]');
-    if (!scriptFrame || !frame) return;
-    const current = project();
-    if (!current.customJs.trim()) { setStatus('先在代码框写入或导入 JavaScript。', true); return; }
-    const scriptLiteral = (value) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    const css = scriptLiteral(fullCss());
-    const js = scriptLiteral(current.customJs);
-    const setup = `<script>try { const style = document.createElement('style'); style.textContent = ${css}; document.head.appendChild(style); (new Function(${js}))(); } catch (error) { const notice = document.createElement('pre'); notice.textContent = 'JS 预览出错：' + String(error && error.message || error); notice.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;margin:0;padding:8px;white-space:pre-wrap;background:#742b2b;color:white'; document.body.appendChild(notice); }<\/script>`;
-    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; form-action 'none'">`;
-    scriptFrame.srcdoc = samplePreviewDocument().replace('<head>', `<head>${csp}`).replace('</body>', `${setup}</body>`);
-    frame.hidden = true;
-    scriptFrame.hidden = false;
-    setStatus('JS 正在隔离示例画布中预览；它不能访问或修改酒馆真实页面。');
+  async function startScriptPreview() {
+    const source = codeValue('customJs').trim();
+    if (!source) { setStatus('先在 JavaScript 代码页写入、导入或生成代码。', true); return; }
+    const accepted = window.confirm('这段 JavaScript 将在预览区里那份真实 SillyTavern 页面中运行（同源加载，权限与页面一致），不会作用到你正在使用的主页面。停止时只能清理工作台 API 登记的临时改动；直接 DOM、网络、存储或全局变量副作用可能需要点“重新载入预览”恢复。只运行你自己编写或信任的代码。\n\n继续运行吗？');
+    if (!accepted) return;
+    try {
+      const result = await sitePreview.runScript(source);
+      if (root) root.dataset.scriptPreview = 'true';
+      renderCode();
+      setStatus(`JavaScript 已在预览里的真实酒馆页面运行；选择器命中 ${result.matches('body')} 个 body。点“停止 JS”结束工作台登记的临时效果。`);
+    } catch (error) {
+      setStatus(`JS 在真实页面运行出错：${String(error?.message || error).slice(0, 500)}`, true);
+    }
   }
 
   function stopScriptPreview() {
-    const scriptFrame = root?.querySelector('[data-ve="script-frame"]');
-    if (!scriptFrame || !frame) return;
-    scriptFrame.hidden = true;
-    scriptFrame.srcdoc = '';
-    frame.hidden = false;
-    updatePreview();
-    setStatus('已结束隔离 JS 预览，返回普通样式画布。');
+    sitePreview?.stopScriptPreview();
+    if (root) delete root.dataset.scriptPreview;
+    sitePreview?.refreshStyles();
+    renderCode();
+    setStatus('已停止 JS；已移除工作台 API 登记的样式和定时器，并尽力恢复登记的页面改动。无法登记的副作用可能需要刷新当前酒馆页面恢复。');
   }
 
   function readBlobAsDataUrl(blob) {
@@ -761,7 +1694,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   async function portableImageData() {
     const current = project();
-    const usedIds = [...new Set(current.components.map((item) => item.imageAssetId).filter(Boolean))];
+    const usedIds = [...new Set([
+      ...current.components.map((item) => item.imageAssetId),
+      ...current.decorations.map((item) => item.imageAssetId),
+      normalizeCreator(current.creator).coverAssetId,
+    ].filter(Boolean))];
     const assets = [];
     const sources = new Map();
     let totalBytes = 0;
@@ -787,6 +1724,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   async function exportProject() {
+    if (pendingCodeDraft) { setStatus('还有未接受的 AI 代码草稿；请先在代码页检查并“接受并保存”，或丢弃草稿后再导出作品包。', true); return; }
     const current = project();
     let portable;
     try { portable = await portableImageData(); }
@@ -798,70 +1736,25 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         id: current.id,
         name: current.name,
         device: current.device,
+        creator: creatorForShare(current.creator),
         components: current.components.map((component) => ({ ...component, style: normalizeStyle(component.style), ...normalizeImageSettings(component, component.targetId) })),
+        decorations: current.decorations.map(normalizeDecoration),
         assets: portable.assets,
         customCss: current.customCss,
         customJs: current.customJs,
       },
     };
-    downloadFile(`${safeFilename(current.name)}.json`, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
-    setStatus('项目 JSON 已导出；已使用的本地图源随项目打包，API Key 和聊天内容不在导出文件中。');
+    downloadFile(`${safeFilename(current.name)}.stwork.json`, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
+    setStatus('可分享作品包已导出；图源、页面位置、创作者资料和项目设置已打包，不含 API Key、AI 对话或酒馆私人数据。');
   }
 
   async function exportCss() {
+    if (pendingCodeDraft?.hasCss) { setStatus('还有未接受的 AI CSS 草稿；先检查并“接受并保存”，或丢弃草稿后再导出完整 CSS。', true); return; }
     try {
       const portable = await portableImageData();
       downloadFile(`${safeFilename(project().name)}.css`, fullCss({ imageSources: portable.sources }), 'text/css;charset=utf-8');
       setStatus('CSS 已导出；本地图源已转换为可携带的数据地址。');
     } catch (error) { setStatus(error?.message || 'CSS 导出失败。', true); }
-  }
-
-  function projectCssMarkers() {
-    const id = String(project().id || '').replace(/[^\w-]/g, '').slice(0, 80);
-    return { start: `/* cue-collage-project:${id}:begin */`, end: `/* cue-collage-project:${id}:end */` };
-  }
-
-  async function copyCss() {
-    try {
-      const portable = await portableImageData();
-      await navigator.clipboard.writeText(fullCss({ imageSources: portable.sources }));
-      setStatus('CSS 已复制；本地图源已转换为可携带的数据地址。');
-    } catch (error) {
-      setStatus(error?.message || '无法复制 CSS；请检查浏览器剪贴板权限。', true);
-    }
-  }
-
-  async function applyCssToTavern() {
-    const field = document.querySelector('#customCSS');
-    if (!field || !('value' in field)) {
-      setStatus('当前页面没有找到酒馆自定义 CSS 编辑框（#customCSS）。请打开酒馆“扩展/主题自定义 CSS”编辑区后再试。', true);
-      return;
-    }
-    try {
-      const portable = await portableImageData();
-      const css = fullCss({ imageSources: portable.sources }).trim();
-      if (!css) { setStatus('当前项目没有可写入的 CSS。', true); return; }
-      const currentText = String(field.value || '');
-      const { start, end } = projectCssMarkers();
-      const startAt = currentText.indexOf(start);
-      const safeName = String(project().name || '未命名项目').replace(/[\r\n*/]/g, ' ').slice(0, 80);
-      const block = `${start}\n/* 项目：${safeName} */\n${css}\n${end}`;
-      if (startAt >= 0) {
-        const endAt = currentText.indexOf(end, startAt + start.length);
-        if (endAt < 0) {
-          setStatus('自定义 CSS 里发现本项目未闭合的标记块；为避免覆盖内容，请先检查该标记。', true);
-          return;
-        }
-        field.value = currentText.slice(0, startAt) + block + currentText.slice(endAt + end.length);
-      } else {
-        field.value = `${currentText}${currentText ? '\n\n' : ''}${block}\n`;
-      }
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      field.dispatchEvent(new Event('change', { bubbles: true }));
-      setStatus('项目 CSS 已写入酒馆 #customCSS 标记块；其余 CSS 保留。请按酒馆界面提示保存自定义 CSS。');
-    } catch (error) {
-      setStatus(error?.message || '写入酒馆自定义 CSS 失败。', true);
-    }
   }
 
   async function importCodeFile(file, key) {
@@ -880,8 +1773,10 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     }
     try {
       const text = await file.text();
+      pendingCodeDraft = null;
       setCode(key, text);
       activeTab = 'code';
+      codeLanguage = isCss ? 'css' : 'js';
       renderInspector();
       setStatus(`${isCss ? 'CSS' : 'JavaScript'} 文件已导入并保存到当前项目。`);
     } catch (error) {
@@ -894,15 +1789,17 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (file.size > 60_000_000) { setStatus('项目文件不能超过 60 MB。', true); return; }
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed?.format !== 'cue-visual-style-project' || ![1, PROJECT_VERSION].includes(parsed?.version) || !parsed.project || typeof parsed.project !== 'object') {
+      if (parsed?.format !== 'cue-visual-style-project' || ![1, 2, 3, 4, PROJECT_VERSION].includes(parsed?.version) || !parsed.project || typeof parsed.project !== 'object') {
         throw new Error('这不是支持的美化项目 JSON 文件。');
       }
       const incoming = parsed.project;
       const components = Array.isArray(incoming.components) ? incoming.components : [];
+      const decorations = Array.isArray(incoming.decorations) ? incoming.decorations : [];
       if (components.length > MAX_COMPONENTS) throw new Error(`项目最多可包含 ${MAX_COMPONENTS} 项。`);
+      if (decorations.length > MAX_DECORATIONS) throw new Error(`作品最多可包含 ${MAX_DECORATIONS} 张自由贴图。`);
       const importedAssetIds = new Map();
       const incomingAssets = Array.isArray(incoming.assets) ? incoming.assets : [];
-      if (incomingAssets.length > MAX_COMPONENTS) throw new Error('项目里的图源数量过多。');
+      if (incomingAssets.length > MAX_COMPONENTS + MAX_DECORATIONS + 1) throw new Error('项目里的图源数量过多。');
       let assetBytes = 0;
       for (const item of incomingAssets) {
         if (!item || typeof item !== 'object' || typeof item.id !== 'string') throw new Error('项目里有无法识别的图源。');
@@ -925,26 +1822,56 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         if (asset?.id) importedAssetIds.set(item.id, asset.id);
       }
       const availableIds = new Set(imageAssets().map((asset) => asset.id));
-      const checkedComponents = components.map((item) => {
-        if (!item || typeof item !== 'object' || !TARGET_BY_ID.has(String(item.targetId))) throw new Error('项目里包含无法识别的页面区域。');
-        const targetId = String(item.targetId);
+      const checkedComponents = components.map((item, index) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('项目里包含无法识别的页面区域。');
+        const catalogTarget = TARGET_BY_ID.get(String(item.targetId || ''));
+        const selectorOverride = safeSelector(item.selectorOverride) || safeSelector(catalogTarget?.selector);
+        if (!selectorOverride) throw new Error('项目里的自定义页面目标缺少安全有效的 CSS 选择器。');
+        const targetId = catalogTarget?.id || `live-${makeId()}`;
+        const currentElementSelector = safeSelector(item.currentElementSelector);
+        const sameRoleSelector = safeSelector(item.sameRoleSelector);
+        const requestedScope = ['all', 'same-message', 'current'].includes(item.scope) ? item.scope : 'all';
+        const scope = requestedScope === 'same-message' && !sameRoleSelector || requestedScope === 'current' && !currentElementSelector ? 'all' : requestedScope;
         const oldAssetId = String(item.imageAssetId || '');
         const imageAssetId = importedAssetIds.get(oldAssetId) || (availableIds.has(oldAssetId) ? oldAssetId : '');
-        return { id: makeId(), targetId, name: String(item.name || TARGET_BY_ID.get(targetId).label).slice(0, 80), style: normalizeStyle(item.style), ...normalizeImageSettings({ ...item, imageAssetId }, targetId) };
+        const style = normalizeStyle(item.style);
+        const cssProperties = item.cssProperties && typeof item.cssProperties === 'object' && !Array.isArray(item.cssProperties)
+          ? normalizePropertyState(item.cssProperties)
+          : cssPropertiesFromLegacyStyle(style);
+        return {
+          id: makeId(), targetId, name: String(item.name || catalogTarget?.label || '导入的页面元素').slice(0, 80),
+          priority: normalizePriority(item.priority, index * 10), style, cssProperties,
+          selectorOverride, currentElementSelector, sameRoleSelector,
+          sameRoleLabel: ['同类用户消息', '同类角色消息'].includes(item.sameRoleLabel) ? item.sameRoleLabel : '',
+          scope, pseudoElement: ['element', 'before', 'after'].includes(item.pseudoElement) ? item.pseudoElement : 'element',
+          customProperties: normalizeCustomProperties(item.customProperties),
+          ...normalizeImageSettings({ ...item, imageAssetId }, targetId),
+        };
+      });
+      const checkedDecorations = decorations.map((item, index) => {
+        if (!item || typeof item !== 'object') throw new Error('项目里有无法识别的自由贴图。');
+        const oldAssetId = String(item.imageAssetId || '');
+        const imageAssetId = importedAssetIds.get(oldAssetId) || (availableIds.has(oldAssetId) ? oldAssetId : '');
+        if (!imageAssetId) throw new Error('作品中的自由贴图缺少图源；请重新导入包含素材的作品包。');
+        return normalizeDecoration({ ...item, imageAssetId }, index);
       });
       const current = project();
       current.id = String(incoming.id || current.id).replace(/[^\w-]/g, '').slice(0, 80) || current.id;
       current.name = String(incoming.name || '导入的美化项目').slice(0, 80);
       current.device = ['mobile', 'tablet', 'desktop'].includes(incoming.device) ? incoming.device : 'mobile';
       current.components = checkedComponents;
+      current.decorations = checkedDecorations;
+      const creator = normalizeCreator(incoming.creator);
+      creator.coverAssetId = importedAssetIds.get(creator.coverAssetId) || (availableIds.has(creator.coverAssetId) ? creator.coverAssetId : '');
+      current.creator = creator;
+      current.selectedDecorationId = '';
       current.selectedId = checkedComponents[0]?.id || '';
       current.customCss = String(incoming.customCss || '').slice(0, MAX_CUSTOM_CSS);
       current.customJs = String(incoming.customJs || '').slice(0, MAX_CUSTOM_JS);
-      current.liveEnabled = false;
       pendingSuggestion = null;
       save();
       renderAll();
-      setStatus('项目已导入并保存；真实页面试用保持关闭。');
+      setStatus(`作品已导入并保存：${checkedComponents.length} 个页面位置、${checkedDecorations.length} 张自由贴图；不会自动修改酒馆样式。`);
     } catch (error) {
       setStatus(error?.message || '无法导入这个项目。', true);
     }
@@ -961,60 +1888,65 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     return url.href;
   }
 
-  function parseSuggestion(text, component) {
+  function parseCodeDraft(text) {
     const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const data = JSON.parse(cleaned);
-    if (!data || typeof data !== 'object' || Array.isArray(data) || (data.changes !== undefined && (!Array.isArray(data.changes) || data.changes.length > 1))) {
-      throw new Error('AI 回复格式不符合要求；请再试一次。');
-    }
-    if (Object.keys(data).some((key) => !['reply', 'summary', 'changes'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
-    const reply = String(data.reply || data.summary || '').trim().slice(0, 800);
-    const changes = data.changes || [];
-    if (!changes.length) {
-      if (!reply) throw new Error('AI 回复没有可显示的文字。');
-      return { style: { ...component.style }, changedKeys: [], summary: reply, reply };
-    }
-    const change = changes[0];
-    if (change.targetId !== component.targetId || !change.set || typeof change.set !== 'object' || Array.isArray(change.set)) {
-      throw new Error('AI 建议没有对应当前选中内容，已忽略。');
-    }
-    if (Object.keys(change).some((key) => !['targetId', 'set', 'reason'].includes(key))) throw new Error('AI 建议包含暂不支持的字段，已忽略。');
-    const keys = Object.keys(change.set);
-    if (!keys.length || keys.some((key) => !ALLOWED_STYLE_KEYS.has(key))) throw new Error('AI 建议包含暂不支持的属性，已忽略。');
-    const candidate = { ...component.style, ...change.set };
-    const normalized = normalizeStyle(candidate);
-    for (const key of keys) {
-      if (key === 'backgroundColor' || key === 'color' || key === 'borderColor') {
-        if (safeColor(change.set[key], '') !== change.set[key]) throw new Error(`AI 建议的${STYLE_LABELS[key]}无效，未应用。`);
-      } else if (key === 'shadow') {
-        if (!Object.hasOwn(SHADOWS, change.set[key])) throw new Error('AI 建议的阴影选项无效，未应用。');
-      } else if (key === 'fontFamily') {
-        if (!Object.hasOwn(FONT_FAMILIES, change.set[key])) throw new Error('AI 建议的字体选项无效，未应用。');
-      } else {
-        const value = Number(change.set[key]);
-        if (!Number.isFinite(value)) throw new Error(`AI 建议的${STYLE_LABELS[key]}不是有效数字。`);
-        const limits = { borderWidth: [0, 8], borderRadius: [0, 64], fontSize: [10, 40], padding: [0, 40], opacity: [10, 100] }[key];
-        if (!limits || value < limits[0] || value > limits[1]) throw new Error(`AI 建议的${STYLE_LABELS[key]}超出可调范围。`);
-      }
-    }
-    const summary = String(data.summary || change.reason || '按你的描述调整了所选内容。').slice(0, 240);
-    return { style: normalized, changedKeys: keys, summary, reply: reply || summary };
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('AI 回复格式不符合要求；请再试一次。');
+    if (Object.keys(data).some((key) => !['reply', 'summary', 'css', 'js'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
+    const reply = String(data.reply || data.summary || '').trim().slice(0, 1200);
+    const hasCss = Object.hasOwn(data, 'css') && data.css !== null;
+    const hasJs = Object.hasOwn(data, 'js') && data.js !== null;
+    if ((hasCss && typeof data.css !== 'string') || (hasJs && typeof data.js !== 'string')) throw new Error('AI 返回的 CSS / JavaScript 草稿必须是完整文字。');
+    if ((hasCss && data.css.length > MAX_CUSTOM_CSS) || (hasJs && data.js.length > MAX_CUSTOM_JS)) throw new Error('AI 草稿超过本地项目可保存的代码长度。');
+    if (!reply && !hasCss && !hasJs) throw new Error('AI 回复没有文字或代码草稿。');
+    return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), hasCss, hasJs, css: hasCss ? data.css : undefined, js: hasJs ? data.js : undefined };
   }
 
   async function askAssistant(prompt) {
-    const component = selectedComponent();
-    if (!component) throw new Error('先选一个要调整的内容。');
     const api = settings().visualEditorApi;
-    if (!String(api.endpoint || '').trim()) throw new Error('请先填写 HTTPS API 地址。');
+    if (!String(api.endpoint || '').trim()) throw new Error('请先填写 Chat Completions API 地址。');
     const endpoint = safeEndpoint(api.endpoint);
     if (!String(api.model || '').trim()) throw new Error('请先填写模型名称。');
-    const currentTarget = TARGET_BY_ID.get(component.targetId);
-    const systemPrompt = `你是面向零基础用户的酒馆视觉编辑助手。可用简明中文直接回答用户如何调整当前选中内容；若提出实际样式修改，只能针对当前区域建议以下属性之一：backgroundColor、color、borderColor（仅 3/6 位十六进制颜色）；borderWidth 0-8 的整数；borderRadius 0-64；fontSize 10-40；padding 0-40；opacity 10-100；shadow 为 none/soft/bold；fontFamily 为 system/serif/sans。严禁输出 CSS、JavaScript、HTML、选择器或其他属性。只返回严格 JSON：{"reply":"给用户的简短答复","summary":"本次样式建议说明","changes":[{"targetId":"当前给定ID","set":{"borderRadius":18},"reason":"原因"}]}。纯答疑时省略 changes 或返回空数组。不得更换 targetId；如无法确定合适的建议，只答疑不要修改。`;
-    const contextText = JSON.stringify({ request: prompt, selected: { targetId: component.targetId, name: component.name, pageArea: currentTarget?.label || '', currentStyle: component.style } });
+    const component = selectedComponent();
+    const current = project();
+    const selected = component ? {
+      name: component.name,
+      pageArea: TARGET_BY_ID.get(component.targetId)?.label || '当前页面点选区域',
+      nodeLabel: component.nodeLabel || '',
+      selector: componentSelector(component),
+      actualElementSelector: component.currentElementSelector || '',
+      scope: component.scope,
+      pseudoElement: component.pseudoElement,
+    } : null;
+    const previewDoc = typeof sitePreview?.getDocument === 'function' ? sitePreview.getDocument() : null;
+    const visibleAreas = [
+      ['聊天区域', '#chat'], ['角色列表', '#rm_print'], ['世界书面板', '#WorldInfo'],
+      ['扩展设置', '#extensions_settings2'], ['设置面板', '#power_user_block'],
+      ['输入区域', '#send_form'], ['顶部栏', '#top-bar'],
+    ].filter(([, selector]) => {
+      const element = (previewDoc || document).querySelector(selector);
+      return !!element && element.getClientRects().length > 0;
+    }).map(([label]) => label);
+    const context = {
+      request: prompt,
+      workbench: {
+        projectName: current.name,
+        sillyTavernVersion: hostVersion(),
+        deviceLayout: workbenchMode(),
+        viewport: { width: Math.round(viewportWidth()), height: Math.round(viewportHeight()) },
+        previewViewport: typeof sitePreview?.getViewport === 'function' ? sitePreview.getViewport() : null,
+        previewPage: previewDoc ? '工作台预览区里同源加载的真实 SillyTavern 页面' : '尚未加载完成',
+        visiblePageAreas: visibleAreas,
+        selected,
+      },
+      code: { generatedCss: generateCss(), editableCss: codeValue('customCss'), editableJs: codeValue('customJs') },
+      privacy: 'Only workbench code and DOM structure/selector context are provided; do not request or infer chat message text, character dialogue, account details, or unrelated page content.',
+    };
+    const systemPrompt = `你是 SillyTavern 整站美化代码搭档，面向零基础玩家，用简明中文回答，并结合本次工作台操作上下文。用户的当前手写 CSS、JS、属性生成 CSS、SillyTavern 版本和真实 DOM 选择器会在 user JSON 中提供；不要假设不存在的页面、角色或选择器，不要要求读取聊天正文。只返回严格 JSON：{"reply":"中文答复","summary":"代码草稿说明","css":"完整替换到 CSS 编辑器的代码，若不改 CSS 则省略或 null","js":"完整替换到 JavaScript 编辑器的代码，若不改 JS 则省略或 null"}。css/js 字段必须是完整替换版本，保留未要求修改的相关代码；CSS 使用当前选区提供的实际选择器，除非用户要求全站规则；JS 只用来增强页面交互，不要自动执行、发送网络请求、改写聊天内容、访问密钥或保存数据。给出的 JS 应调用工作台预览 API api.addStyle(css)、api.setStyle(selector, property, value)、api.setAttribute(selector, name, value)、api.setText(selector, value)、api.toggleClass(selector, className, force)、api.on(selector, eventName, handler)、api.setTimeout(callback, ms)、api.setInterval(callback, ms)、api.matches(selector)。即使用户要代码，也要保留 reply 简述；纯答疑不改代码时省略 css/js。不要带 Markdown 围栏，只返回 JSON。`;
     const messages = [
       { role: 'system', content: systemPrompt },
       ...chatTurns.slice(0, -1).slice(-MAX_CHAT_TURNS).map((turn) => ({ role: turn.role, content: turn.text })),
-      { role: 'user', content: contextText },
+      { role: 'user', content: JSON.stringify(context) },
     ];
     const controller = new AbortController();
     requestController = controller;
@@ -1022,30 +1954,31 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ model: String(api.model).trim(), messages, temperature: 0.2, max_tokens: 500 }),
-        signal: controller.signal,
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-      });
+      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ model: String(api.model).trim(), messages, temperature: 0.2, max_tokens: 6000 }), signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
       const bodyText = await response.text();
       if (!response.ok) throw new Error(bodyText.slice(0, 300) || `HTTP ${response.status}`);
       let payload;
       try { payload = JSON.parse(bodyText); } catch { throw new Error('API 返回的不是有效 JSON。'); }
       const content = payload?.choices?.[0]?.message?.content;
       if (typeof content !== 'string') throw new Error('API 回复中没有可读取的建议。');
-      const suggestion = parseSuggestion(content, component);
-      if (suggestion.changedKeys.length) {
-        pendingSuggestion = { componentId: component.id, targetId: component.targetId, before: { ...component.style }, style: suggestion.style, changedKeys: suggestion.changedKeys, summary: suggestion.summary };
-        setStatus('AI 建议已暂时放到画布上；检查效果后再决定是否保存。');
+      const draft = parseCodeDraft(content);
+      if (draft.hasCss || draft.hasJs) {
+        const previous = pendingCodeDraft;
+        pendingCodeDraft = {
+          hasCss: draft.hasCss || !!previous?.hasCss,
+          hasJs: draft.hasJs || !!previous?.hasJs,
+          customCss: draft.hasCss ? draft.css : previous?.customCss ?? current.customCss,
+          customJs: draft.hasJs ? draft.js : previous?.customJs ?? current.customJs,
+          summary: draft.summary,
+        };
+        codeLanguage = draft.hasCss ? 'css' : 'js';
+        setStatus('AI 许愿已写好代码草稿：CSS 已临时显示在真实酒馆页面，检查后接受或丢弃；JavaScript 需你在代码页手动运行。');
       } else {
-        pendingSuggestion = null;
-        setStatus('编辑助手已回复；没有修改或保存项目样式。');
+        setStatus('代码助手已回复；没有产生或保存代码改动。');
       }
-      chatTurns.push({ role: 'assistant', text: suggestion.reply });
+      chatTurns.push({ role: 'assistant', text: draft.reply });
       chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
+      return draft;
     } finally {
       clearTimeout(timeout);
       if (requestController === controller) requestController = null;
@@ -1058,7 +1991,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const input = root?.querySelector('#cue-ve-chat-input');
     const prompt = String(input?.value || '').trim();
     if (!prompt) { setAssistantStatus('先写下想怎么调整。', true); return; }
-    if (!selectedComponent()) { setAssistantStatus('先从左侧选一个内容。', true); return; }
     pendingSuggestion = null;
     chatTurns.push({ role: 'user', text: prompt });
     chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
@@ -1075,7 +2007,8 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     } finally {
       isRequesting = false;
       if (root) {
-        renderAssistant();
+        if (activeTab === 'assistant') renderAssistant();
+        else if (pendingCodeDraft) renderInspector();
         updatePreview();
       }
     }
@@ -1088,31 +2021,82 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     node.dataset.state = isError ? 'error' : 'normal';
   }
 
+  function openSitePreview(startPicking = false, mode = 'fullscreen') {
+    if (!root || isDestroyed) return;
+    sitePreview.open({ startPicking, mode });
+    sitePreview.refreshLayout();
+  }
+
   function handleClick(event) {
+    const wishChip = event.target.closest('[data-ve-wish]');
+    if (wishChip) {
+      const input = root?.querySelector('#cue-ve-chat-input');
+      if (input) { input.value = wishChip.dataset.veWish || ''; input.focus(); }
+      return;
+    }
+    const codeTab = event.target.closest('[data-ve-code-tab]');
+    if (codeTab) { codeLanguage = codeTab.dataset.veCodeTab === 'js' ? 'js' : 'css'; codeSearchOffset = 0; renderCode(); return; }
     const tabButton = event.target.closest('[data-ve-tab]');
     if (tabButton) { activeTab = tabButton.dataset.veTab; renderInspector(); return; }
+    const mobileViewButton = event.target.closest('[data-ve-mobile-view]');
+    if (mobileViewButton) { navigateMobileView(mobileViewButton.dataset.veMobileView); return; }
     const deviceButton = event.target.closest('[data-ve-device]');
-    if (deviceButton) { project().device = deviceButton.dataset.veDevice; save(); updatePreview(); root.querySelectorAll('[data-ve-device]').forEach((button) => { const active = button === deviceButton; button.classList.toggle('is-active', active); button.setAttribute('aria-pressed', String(active)); }); return; }
+    if (deviceButton) {
+      project().device = deviceButton.dataset.veDevice;
+      tabletPanelOpen = false;
+      if (project().device === 'mobile') mobileView = 'edit';
+      save(); renderAll();
+      sitePreview?.refreshLayout?.();
+      if (project().device === 'mobile') navigateMobileView('edit', 'auto');
+      return;
+    }
+    const sourceButton = event.target.closest('[data-ve-source]');
+    if (sourceButton) {
+      catalogSource = ['all', 'curated', 'class', 'id', 'rule', 'dependency'].includes(sourceButton.dataset.veSource) ? sourceButton.dataset.veSource : 'all';
+      catalogPage = 1;
+      renderTargetCatalog();
+      return;
+    }
     const button = event.target.closest('[data-ve-action]');
     if (!button) return;
     const action = button.dataset.veAction;
+    if (action === 'toggle-project-tools') { projectToolsOpen = !projectToolsOpen; syncWorkspaceState(); return; }
+    if (action === 'open-tablet-inspector') { tabletPanelOpen = true; syncWorkspaceState(); return; }
+    if (action === 'close-tablet-inspector') { tabletPanelOpen = false; syncWorkspaceState(); return; }
+    if (action === 'site-preview') return openSitePreview(false, 'fullscreen');
+    if (action === 'pick-live-target') return openSitePreview(true, 'inline');
     if (action === 'close') return close();
     if (action === 'save') { save(); setStatus('项目已保存到本设备的酒馆扩展设置。'); return; }
     if (action === 'export-project') return exportProject();
-    if (action === 'preview-js') return startScriptPreview();
+    if (action === 'choose-decoration-file') { root.querySelector('[data-ve="decoration-file"]').click(); return; }
+    if (action === 'add-remote-decoration') return void addDecorationFromUrl();
+    if (action === 'select-decoration') return selectDecoration(button.dataset.veId);
+    if (action === 'remove-decoration') return removeDecoration(button.dataset.veId);
+    if (action === 'move-decoration') return moveDecoration(button.dataset.veId, button.dataset.direction);
+    if (action === 'preview-js') return void startScriptPreview();
     if (action === 'stop-preview-js') return stopScriptPreview();
-    if (action === 'apply-tavern-css') return void applyCssToTavern();
-    if (action === 'copy-css') return void copyCss();
+    if (action === 'save-code') { save(); setStatus('当前代码已保存到本设备的本地作品。'); return; }
+    if (action === 'refresh-code-preview') { updatePreview(); setStatus('CSS 已重新应用到当前真实酒馆页面临时预览；退出后会清理。'); return; }
+    if (action === 'find-code-next') return findNextCodeMatch();
+    if (action === 'accept-code-draft') return acceptCodeDraft();
+    if (action === 'discard-code-draft') return discardCodeDraft();
+    if (action === 'open-code-draft') { activeTab = 'code'; renderInspector(); return; }
     if (action === 'add-image-url') return void addRemoteImageFromEditor();
     if (action === 'select-component') return selectComponent(button.dataset.veId);
     if (action === 'add-target') return addTarget(button.dataset.veTargetId);
     if (action === 'remove-component') return removeComponent(button.dataset.veId);
+    if (action === 'catalog-page') { catalogPage = Math.max(1, Number.parseInt(button.dataset.page, 10) || 1); renderTargetCatalog(); return; }
+    if (action === 'component-page') { componentPage = Math.max(1, Number.parseInt(button.dataset.page, 10) || 1); renderComponentList(); return; }
+    if (action === 'add-custom-property') return addCustomProperty();
+    if (action === 'remove-custom-property') return removeCustomProperty(Number.parseInt(button.dataset.index, 10));
     if (action === 'reset-style') {
       const component = selectedComponent();
       if (!component) return;
       pendingSuggestion = null;
       component.style = targetDefaults(component.targetId);
-      save(); renderAll(); setStatus('已恢复这个内容的初始样式。'); return;
+      component.cssProperties = defaultPropertyState();
+      component.customProperties = [];
+      save(); renderAll(); setStatus('已清空这个区域的 CSS 声明；图片设置保持不变。'); return;
     }
     if (action === 'accept-suggestion') return acceptSuggestion();
     if (action === 'discard-suggestion') return discardSuggestion();
@@ -1120,22 +2104,34 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (action === 'import-css') { root.querySelector('[data-ve="import-css-file"]').click(); return; }
     if (action === 'import-js') { root.querySelector('[data-ve="import-js-file"]').click(); return; }
     if (action === 'download-css') return void exportCss();
-    if (action === 'download-js') { downloadFile(`${safeFilename(project().name)}.js`, project().customJs, 'text/javascript;charset=utf-8'); setStatus('JavaScript 文件已导出。'); return; }
+    if (action === 'download-js') {
+      if (pendingCodeDraft?.hasJs) { setStatus('还有未接受的 AI JavaScript 草稿；先检查并“接受并保存”，或丢弃草稿后再导出。', true); return; }
+      downloadFile(`${safeFilename(project().name)}.js`, codeValue('customJs'), 'text/javascript;charset=utf-8'); setStatus('JavaScript 文件已导出到本地。'); return;
+    }
+    if (action === 'find-css-next') return findNextCssMatch();
+    if (action === 'use-selected-selector') return useSelectedSelectorForInsert();
+    if (action === 'insert-css-declaration') return insertCssDeclarationFromTool();
   }
 
   function handleInput(event) {
     const target = event.target;
-    if (target.matches('[data-ve-field="search"]')) { searchQuery = target.value; renderTargetCatalog(); return; }
+    if (target.matches('[data-ve-code-search]')) { cssSearchQuery = target.value; codeSearchOffset = 0; return; }
+    if (target.matches('[data-ve-css-search]')) { cssSearchQuery = target.value; cssSearchIndex = 0; refreshCssSearchSummary(); return; }
+    if (target.matches('[data-ve-css-selector]')) { cssInsertSelector = target.value; return; }
+    if (target.matches('[data-ve-css-property]')) { cssInsertProperty = target.value; return; }
+    if (target.matches('[data-ve-css-value]')) { cssInsertValue = target.value; return; }
+    if (target.matches('[data-ve-field="search"]')) { searchQuery = target.value; catalogPage = 1; renderTargetCatalog(); return; }
+    if (target.matches('[data-ve-field="component-search"]')) { componentQuery = target.value; componentPage = 1; renderComponentList(); return; }
     if (target.matches('[data-ve-field="projectName"]')) { project().name = String(target.value || '').slice(0, 80); save(); return; }
-    if (target.matches('[data-ve-field="liveEnabled"]')) {
-      project().liveEnabled = target.checked;
-      save(); applyLiveStyles();
-      setStatus(target.checked ? '已把当前已保存样式应用到酒馆真实页面；再次关闭开关可撤销。' : '已移除真实页面试用样式。');
-      return;
-    }
+    if (target.matches('[data-ve-work]')) { updateCreatorField(target.dataset.veWork, target.value); return; }
+    if (target.matches('[data-ve-decoration]')) { updateDecoration(target.dataset.veDecoration, target.value); return; }
+    if (target.matches('[data-ve-placement]')) { updatePlacementRange(target.dataset.vePlacement, target.value); return; }
     if (target.matches('[data-ve-style]')) { updateSelectedStyle(target.dataset.veStyle, target.value); return; }
+    if (target.matches('[data-ve-property-value]')) { updateSelectedProperty(target.dataset.vePropertyValue, 'value', target.value); return; }
+    if (target.matches('[data-ve-custom-property]')) { updateCustomProperty(Number.parseInt(target.dataset.veCustomProperty, 10), 'property', target.value); return; }
+    if (target.matches('[data-ve-custom-value]')) { updateCustomProperty(Number.parseInt(target.dataset.veCustomValue, 10), 'value', target.value); return; }
     if (target.matches('[data-ve-image]')) { updateSelectedImage(target.dataset.veImage, target.value); return; }
-    if (target.matches('[data-ve-code]')) { setCode(target.dataset.veCode, target.value); return; }
+    if (target.matches('[data-ve-code]')) { updateCodeValue(target.dataset.veCode, target.value); return; }
     if (target.matches('[data-ve-api="key"]')) { apiKey = String(target.value || ''); return; }
     if (target.matches('[data-ve-api="endpoint"]')) { settings().visualEditorApi.endpoint = String(target.value || '').slice(0, 1200); save(); return; }
     if (target.matches('[data-ve-api="model"]')) { settings().visualEditorApi.model = String(target.value || '').slice(0, 200); save(); return; }
@@ -1147,9 +2143,22 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function handleChange(event) {
     const target = event.target;
+    if (target.matches('[data-ve-component-setting]')) { updateComponentSetting(target.dataset.veComponentSetting, target.value); return; }
     if (target.matches('[data-ve-field="projectName"]')) { project().name = String(target.value || '').trim().slice(0, 80) || '我的美化项目'; save(); }
     if (target.matches('[data-ve-field="componentName"]')) { const component = selectedComponent(); if (component) { component.name = String(target.value || '').trim().slice(0, 80) || '未命名内容'; save(); renderAll(); } }
     if (target.matches('[data-ve-style]')) updateSelectedStyle(target.dataset.veStyle, target.value);
+    if (target.matches('[data-ve-property-value]')) updateSelectedProperty(target.dataset.vePropertyValue, 'value', target.value);
+    if (target.matches('[data-ve-placement-mode]')) setPlacementMode(target.value);
+    if (target.matches('[data-ve-work]')) updateCreatorField(target.dataset.veWork, target.value);
+    if (target.matches('[data-ve-decoration]')) updateDecoration(target.dataset.veDecoration, target.value);
+    if (target.matches('[data-ve-placement]')) updatePlacementRange(target.dataset.vePlacement, target.value);
+    if (target.matches('[data-ve-property-enabled]')) updateSelectedProperty(target.dataset.vePropertyEnabled, 'enabled', target.checked);
+    if (target.matches('[data-ve-property-important]')) updateSelectedProperty(target.dataset.vePropertyImportant, 'important', target.checked);
+    if (target.matches('[data-ve-custom-property]')) updateCustomProperty(Number.parseInt(target.dataset.veCustomProperty, 10), 'property', target.value);
+    if (target.matches('[data-ve-custom-value]')) updateCustomProperty(Number.parseInt(target.dataset.veCustomValue, 10), 'value', target.value);
+    if (target.matches('[data-ve-custom-enabled]')) updateCustomProperty(Number.parseInt(target.dataset.veCustomEnabled, 10), 'enabled', target.checked);
+    if (target.matches('[data-ve-custom-important]')) updateCustomProperty(Number.parseInt(target.dataset.veCustomImportant, 10), 'important', target.checked);
+    if (target.matches('[data-ve-rule-priority]')) updateSelectedPriority(target.value);
     if (target.matches('[data-ve-image]')) updateSelectedImage(target.dataset.veImage, target.value);
     if (target.matches('[data-ve-image-file]')) {
       const file = target.files?.[0];
@@ -1172,26 +2181,8 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     event.target.value = '';
     if (event.target.matches('[data-ve="import-css-file"]')) { await importCodeFile(file, 'customCss'); return; }
     if (event.target.matches('[data-ve="import-js-file"]')) { await importCodeFile(file, 'customJs'); return; }
+    if (event.target.matches('[data-ve="decoration-file"]')) { await addDecorationFromFile(file); return; }
     await importProject(file);
-  }
-
-  function attachPreviewEvents() {
-    frame = root?.querySelector('[data-ve="frame"]');
-    if (!frame) return;
-    frame.addEventListener('load', () => {
-      const doc = frame.contentDocument;
-      if (!doc) return;
-      doc.addEventListener('click', (event) => {
-        const node = event.target instanceof Element ? event.target.closest('[data-ve-target]') : null;
-        const targetId = node?.dataset.veTarget;
-        if (!targetId) return;
-        const component = project().components.find((item) => item.targetId === targetId);
-        if (component) selectComponent(component.id);
-        else setStatus('这个内容还没有加入项目；到左侧组件库中添加它即可编辑。');
-      });
-      updatePreview();
-    }, { once: true });
-    frame.srcdoc = samplePreviewDocument();
   }
 
   function open() {
@@ -1205,31 +2196,64 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     root.addEventListener('change', handleChange);
     root.addEventListener('submit', handleSubmit);
     root.querySelector('[data-ve="import-file"]').addEventListener('change', handleFileChange);
+    root.querySelector('[data-ve="decoration-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="import-css-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="import-js-file"]').addEventListener('change', handleFileChange);
-    attachPreviewEvents();
+    const workspace = root.querySelector('.cue-ve-workspace');
+    root._veWorkspaceHandler = handleWorkspaceScroll;
+    workspace.addEventListener('scroll', handleWorkspaceScroll, { passive: true });
+    mobileView = 'edit';
+    activeTab = 'assistant';
+    tabletPanelOpen = false;
+    projectToolsOpen = false;
+    const onResize = () => syncWorkspaceState();
+    root._veResizeHandler = onResize;
+    window.addEventListener('resize', onResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', onResize, { passive: true });
     renderAll();
-    const onKey = (event) => { if (event.key === 'Escape') close(); };
+    sitePreview.open({ mode: 'inline' });
+    if (workbenchMode() === 'mobile') {
+      const workspace = root.querySelector('.cue-ve-workspace');
+      workspace.scrollLeft = workspace.clientWidth * MOBILE_VIEW_ORDER.indexOf(mobileView);
+    }
+    const onKey = (event) => { if (event.key === 'Escape' && !sitePreview.active) close(); };
     root._veKeyHandler = onKey;
     document.addEventListener('keydown', onKey);
+    document.addEventListener('touchstart', handleMobileTouchStart, true);
+    document.addEventListener('touchmove', handleMobileTouchMove, { capture: true, passive: false });
+    document.addEventListener('touchend', handleMobileTouchEnd, true);
+    document.addEventListener('touchcancel', handleMobileTouchCancel, true);
   }
 
   function close() {
-    if (!root) { apiKey = ''; pendingSuggestion = null; chatTurns = []; return; }
+    sitePreview?.close();
+    if (!root) { apiKey = ''; pendingSuggestion = null; pendingCodeDraft = null; chatTurns = []; return; }
     requestController?.abort();
     requestController = null;
     isRequesting = false;
+    const onResize = root._veResizeHandler;
+    if (onResize) {
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    }
     const onKey = root._veKeyHandler;
     if (onKey) document.removeEventListener('keydown', onKey);
+    document.removeEventListener('touchstart', handleMobileTouchStart, true);
+    document.removeEventListener('touchmove', handleMobileTouchMove, true);
+    document.removeEventListener('touchend', handleMobileTouchEnd, true);
+    document.removeEventListener('touchcancel', handleMobileTouchCancel, true);
+    mobileSwipeStart = null;
     root.removeEventListener('click', handleClick);
     root.removeEventListener('input', handleInput);
     root.removeEventListener('change', handleChange);
     root.removeEventListener('submit', handleSubmit);
+    const workspace = root.querySelector('.cue-ve-workspace');
+    if (workspace && root._veWorkspaceHandler) workspace.removeEventListener('scroll', root._veWorkspaceHandler);
     root.remove();
     root = null;
-    frame = null;
     apiKey = '';
     pendingSuggestion = null;
+    pendingCodeDraft = null;
     chatTurns = [];
   }
 
@@ -1240,15 +2264,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     isDestroyed = true;
   }
 
-  function applySavedStylesOnLoad() {
-    const current = project();
-    if (current.liveEnabled) applyLiveStyles();
-  }
-  try { applySavedStylesOnLoad(); } catch { /* Settings may not be ready before the first extension mount. */ }
+  // 清理由旧版本遗留的持续样式；新版不会创建或自动应用该样式块。
+  try { document.getElementById('cue-collage-visual-live-style')?.remove(); } catch { /* Host document may not be ready yet. */ }
 
   function refreshAssets() {
     if (isDestroyed) return;
-    if (project().liveEnabled) applyLiveStyles();
     if (root) renderAll();
   }
 

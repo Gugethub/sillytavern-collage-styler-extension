@@ -1,4 +1,4 @@
-import { TARGETS } from './targets.js';
+import { TARGETS } from './target-index.js';
 import { createSidebarRunner } from './sidebar-runner.js';
 import { createWishChat } from './wish-chat.js';
 import { createVisualEditor } from './visual-editor.js';
@@ -219,7 +219,7 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
 
   function editorImageView(record) {
     if (!record) return null;
-    return { id: record.id, name: record.name || '未命名图片', url: record.url || '', blob: record.blob || null, src: getAssetSource(record) };
+    return { id: record.id, name: record.name || '未命名图片', url: record.url || '', blob: record.blob || null, src: getAssetSource(record), width: Number(record.width) || 0, height: Number(record.height) || 0 };
   }
 
   function listEditorImages() {
@@ -235,9 +235,10 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
     if (!file.size || file.size > MAX_FILE_BYTES) throw new Error('单张图片必须大于 0 且不能超过 20 MB。');
     await openDatabase();
     const temporaryUrl = URL.createObjectURL(file);
-    try { await imageCanLoad(temporaryUrl); }
+    let dimensions;
+    try { dimensions = await imageCanLoad(temporaryUrl); }
     finally { URL.revokeObjectURL(temporaryUrl); }
-    const record = { id: id(), name: file.name || '导入图片', type: file.type || `image/${extension}`, blob: file, addedAt: Date.now() };
+    const record = { id: id(), name: file.name || '导入图片', type: file.type || `image/${extension}`, blob: file, width: dimensions.width, height: dimensions.height, addedAt: Date.now() };
     await writeAsset(record);
     assets.set(record.id, record);
     objectUrls.set(record.id, URL.createObjectURL(file));
@@ -252,12 +253,14 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
     catch { throw new Error('请输入完整、可直接打开图片的 HTTPS 直链。'); }
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('在线图源仅接受不含账号信息的 HTTPS 地址。');
     await openDatabase();
-    await imageCanLoad(url.href);
+    const dimensions = await imageCanLoad(url.href);
     const record = {
       id: id(),
       name: String(name || '').trim() || decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '在线图片').slice(0, 120),
       url: url.href,
       type: 'image/remote',
+      width: dimensions.width,
+      height: dimensions.height,
       addedAt: Date.now(),
     };
     await writeAsset(record);
@@ -917,8 +920,8 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
         </div>
         <div class="inline-drawer-content">
           <p class="cue-collage-intro">选择预设美化位置、导入图片，再把拼贴拖到想放的位置。位置名称和选择器依据区域指南；当前页面没有显示的区域，打开对应面板后会自动出现。</p>
-          <button class="menu_button cue-collage-open-visual-editor" type="button" data-collage-action="openVisualEditor">打开可视化美化编辑台</button>
-          <p class="cue-collage-note">新手建议从编辑台开始：左边挑要改的内容，中间看手机预览，右边直接调颜色和圆角。</p>
+          <button class="menu_button cue-collage-open-visual-editor" type="button" data-collage-action="openVisualEditor">进入全屏整站美化工作台</button>
+          <p class="cue-collage-note">工作台会独立占满页面，可浏览酒馆各页面并临时预览；手机用“选内容／预览效果／调外观”三页左右滑动。全站 CSS 只从本地文件导入或导出，不会直接写进酒馆。</p>
           <button class="menu_button" type="button" data-collage-action="updateExtension">检查并原位更新</button>
           <p class="cue-collage-note">从 Git 仓库安装后，可在此更新同一个插件目录，不用卸载或重复安装；更新完成后刷新酒馆页面。</p>
           <div class="cue-collage-section">
@@ -1092,7 +1095,19 @@ if (composerId) ui.styleTarget(composerId, { borderRadius: 12, backgroundColor: 
       setScriptStatus('已载入示例脚本；运行前可按需修改。');
     });
     panel.querySelector('[data-collage-action="updateExtension"]').addEventListener('click', (event) => void updateInstalledExtension(event.currentTarget));
-    panel.querySelector('[data-collage-action="openVisualEditor"]').addEventListener('click', () => visualEditorUI?.open());
+    panel.querySelector('[data-collage-action="openVisualEditor"]').addEventListener('click', () => {
+      if (location.hash === '#cue-st-preview') {
+        setScriptStatus('这里是工作台预览区里的酒馆页面，不再嵌套打开工作台；请回到主酒馆页面进入整站美化工作台。', true);
+        return;
+      }
+      visualEditorUI?.open();
+      panel.querySelector('.inline-drawer-toggle')?.click();
+      const extensionsDrawer = document.querySelector('#extensions-settings-button');
+      const extensionsContent = extensionsDrawer?.querySelector('.drawer-content');
+      if (extensionsContent?.classList.contains('openDrawer')) {
+        extensionsDrawer.querySelector('.drawer-toggle')?.click();
+      }
+    });
     panel.querySelector('[data-collage-action="openWishChat"]').addEventListener('click', () => wishChatUI?.open());
     panel.querySelector('[data-collage="targetSearch"]').addEventListener('input', (event) => {
       const selected = panel.querySelector('[data-collage="target"]').value;

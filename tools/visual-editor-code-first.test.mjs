@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), 'utf8');
+const editor = read('visual-editor.js');
+const preview = read('site-preview.js');
+const styles = read('style.css');
+const manifest = JSON.parse(read('manifest.json'));
+
+test('version is 0.4.0-local.14', () => {
+  assert.equal(manifest.version, '0.4.0-local.14');
+});
+
+test('main editor is code-first and contains no fabricated iframe preview flow', () => {
+  assert.match(editor, /data-ve-tab="code">CSS \/ JS 代码/);
+  assert.match(editor, /id="cue-ve-code-editor"/);
+  assert.doesNotMatch(editor, /samplePreviewDocument/);
+  assert.doesNotMatch(editor, /data-ve="script-frame"/);
+  assert.doesNotMatch(editor, /sandbox="allow-scripts"/);
+});
+
+test('preview loads the real same-origin SillyTavern page itself instead of a fabricated document', () => {
+  assert.match(preview, /const PREVIEW_HASH = '#cue-st-preview'/);
+  assert.match(preview, /function previewUrl\(\) \{\n  const base = `\$\{location\.origin\}\$\{location\.pathname\}\$\{location\.search\}`;\n  return `\$\{base\}\$\{PREVIEW_HASH\}`;/);
+  assert.match(preview, /frame\.src = previewUrl\(\);/);
+  assert.match(preview, /title="真实 SillyTavern 页面预览（可原生跳转）"/);
+  assert.doesNotMatch(preview, /srcdoc/);
+  assert.doesNotMatch(preview, /sandbox=/);
+  assert.doesNotMatch(preview, /<iframe[^>]*src="(?!about:blank)/);
+});
+
+test('preview CSS, picking, coverage and JS run inside the iframe document, not the host page', () => {
+  assert.match(preview, /previewStyle = doc\.getElementById\(PREVIEW_STYLE_ID\) \|\| doc\.createElement\('style'\);/);
+  assert.match(preview, /previewStyle\.dataset\.owner = 'cue-collage-styler-preview';/);
+  assert.match(preview, /doc\.head\.appendChild\(previewStyle\);/);
+  assert.match(preview, /listenFrame\(doc, 'click', handleFramePickClick, true\)/);
+  assert.match(preview, /visible = \[\.\.\.doc\.querySelectorAll\(target\.selector\)\]\.some\(\(element\) => isVisibleInViewport\(element, win\)\)/);
+  assert.match(preview, /const execute = new win\.Function\('api'/);
+  assert.match(preview, /const result = \{ matched, total: verifiedTargets\.length, sourceIndexed: allTargets\.length - verifiedTargets\.length, coverage: new Map\(coverage\), ready \};/);
+  assert.doesNotMatch(preview, /document\.head\?\.appendChild\(previewStyle\)/);
+});
+
+test('preview uses device logical viewports and keeps native focus mode without reparenting the iframe', () => {
+  assert.match(preview, /desktop: \{ width: 1365, height: 900, label: '桌面 1365×900' \}/);
+  assert.match(preview, /tablet: \{ width: 1024, height: 768, label: '平板 1024×768' \}/);
+  assert.match(preview, /mobile: \{ width: 390, height: 844, label: '手机 390×844' \}/);
+  assert.match(preview, /frame\.style\.transform = `scale\(\$\{scale\}\)`;/);
+  assert.match(preview, /root\.dataset\.focusPreview = inlineMode \? 'false' : 'true';/);
+  assert.match(styles, /\.cue-ve-app\[data-focus-preview="true"\] \.cue-ve-center \{ position: fixed !important; inset: 0 !important;/);
+  assert.match(styles, /\.cue-ve-live-page iframe \{ position: absolute;[\s\S]*?transform-origin: 0 0/);
+  assert.doesNotMatch(styles, /cue-ve-live-hint/);
+  assert.doesNotMatch(editor, /cue-ve-live-hint/);
+});
+
+test('editor routes picking, device layout, AI context and version to the real preview iframe', () => {
+  assert.match(editor, /getDevice: \(\) => project\(\)\.device/);
+  assert.match(editor, /sitePreview\.endPicking\(\);/);
+  assert.match(editor, /sitePreview\?\.refreshLayout\?\.\(\);/);
+  assert.match(editor, /typeof sitePreview\?\.getDocument === 'function' \? sitePreview\.getDocument\(\) : null/);
+  assert.match(editor, /const element = \(previewDoc \|\| document\)\.querySelector\(selector\);/);
+  assert.match(editor, /typeof sitePreview\?\.hostVersion === 'function' \? sitePreview\.hostVersion\(\) : ''/);
+  assert.match(editor, /previewViewport: typeof sitePreview\?\.getViewport === 'function' \? sitePreview\.getViewport\(\) : null/);
+  assert.match(editor, /<strong>真实酒馆整页预览 · 可原生跳转<\/strong>/);
+  assert.match(read('index.js'), /location\.hash === '#cue-st-preview'/);
+});
+
+test('CSS preview reads pending drafts without committing them', () => {
+  assert.match(editor, /getCss: \(\) => fullCss\(\{ usePending: true \}\)/);
+  assert.match(editor, /pendingCodeDraft\.customCss/);
+  assert.match(editor, /data-ve-action="accept-code-draft"/);
+  assert.match(editor, /data-ve-action="discard-code-draft"/);
+  assert.match(editor, /function acceptCodeDraft\(\)[\s\S]*?save\(\)/);
+});
+
+test('AI uses workbench code and live-host context, and JS runs only after confirmation', () => {
+  assert.match(editor, /sillyTavernVersion: hostVersion\(\)/);
+  assert.match(editor, /editableCss: codeValue\('customCss'\), editableJs: codeValue\('customJs'\)/);
+  assert.match(editor, /selector: componentSelector\(component\)/);
+  assert.match(editor, /不会读取或发送酒馆聊天消息正文/);
+  assert.match(editor, /window\.confirm\('这段 JavaScript 将在预览区里那份真实 SillyTavern 页面中运行/);
+});
+
+test('global CSS remains a local-file flow and preview is cleaned up on close', () => {
+  assert.match(editor, /data-ve-action="download-css"/);
+  assert.match(editor, /data-ve-action="import-css"/);
+  assert.doesNotMatch(editor, /document\.querySelector\(['"]#customCSS['"]\)/);
+  assert.match(editor, /function close\(\)[\s\S]*?sitePreview\?\.close\(\)/);
+  assert.match(preview, /function close\(\) \{[\s\S]*?teardownFrame\(\);[\s\S]*?root\.dataset\.focusPreview = 'false';/);
+});
+
+test('mobile opens on the wish chat page and keeps responsive editor layouts', () => {
+  assert.match(editor, /mobileView = 'edit';\n    activeTab = 'assistant';\n    tabletPanelOpen = false/);
+  assert.match(editor, /data-ve-mobile-view="edit" aria-pressed="true"><span>AI 许愿<\/span><small>说想法 · 代码可改<\/small>/);
+  assert.match(editor, /navigateMobileView\('edit', 'auto'\)/);
+  assert.match(styles, /data-workbench="tablet"/);
+  assert.match(styles, /data-workbench="mobile"[\s\S]*?cue-ve-code-workbench #cue-ve-code-editor/);
+  assert.match(styles, /\.cue-ve-tabs \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+});
+
+test('wish chat is the default main entry while the code editor stays available', () => {
+  assert.match(editor, /let activeTab = 'assistant';/);
+  assert.match(editor, /data-ve-tab="assistant" class="cue-ve-tab-wish">AI 许愿<\/button>/);
+  assert.match(editor, /<button type="button" role="tab" data-ve-tab="code">CSS \/ JS 代码<\/button>/);
+  assert.match(editor, /function renderAssistant\(\) \{[\s\S]*?对 AI 许愿 · 说出想法就能改/);
+  assert.match(editor, /第一次用：先填你的 AI 服务/);
+  assert.match(editor, /AI 服务已配置（点这里可修改）/);
+  assert.match(editor, /const WISH_EXAMPLES = \[/);
+  assert.match(editor, /data-ve-wish="\$\{escapeHTML\(item\)\}"/);
+  assert.match(editor, /许愿并生成代码/);
+  assert.match(editor, /data-ve-action="open-code-draft">去代码页检查<\/button>/);
+  assert.match(editor, /if \(activeTab === 'assistant'\) renderAssistant\(\);/);
+  assert.match(editor, /mobileView = 'edit';\n    activeTab = 'assistant';/);
+  assert.match(styles, /\.cue-ve-inspector\.is-wish \{ display: flex; flex-direction: column; overflow: hidden; \}/);
+  assert.match(styles, /\.cue-ve-wish-scroll \{[^}]*overflow: auto;/);
+  assert.match(styles, /\.cue-ve-wish-form \{ flex: none;/);
+  assert.match(editor, /classList\.toggle\('is-wish', activeTab === 'assistant'\)/);
+  assert.match(editor, /class="cue-ve-wish-scroll"/);
+  assert.match(styles, /\.cue-ve-tab-wish\.is-active/);
+  assert.match(styles, /data-workbench="mobile"\] \.cue-ve-wish \.cue-ve-chat-log/);
+});
