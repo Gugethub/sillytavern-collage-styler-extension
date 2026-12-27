@@ -88,7 +88,7 @@ test('portableAssetRecord keeps HTTPS remote sources, rejects http, blob-only an
   await assert.rejects(() => portableAssetRecord(null), /找不到/);
   await assert.rejects(() => portableAssetRecord({ id: 'r4', blob: new Blob(['x']) }, async () => 'not-a-data-url'), /没有读取成可携带的图片数据/);
   assert.match(editor, /portable = await portableAssetRecord\(asset, readBlobAsDataUrl\)/);
-  assert.match(editor, /fullCss\(\{ imageSources: portable\.sources \}\)/);
+  assert.match(editor, /fullCss\(\{ imageSources: portable\.sources, includeWishes: true \}\)/);
 });
 
 // ---------- 第 5 项：滑动手势排除 ----------

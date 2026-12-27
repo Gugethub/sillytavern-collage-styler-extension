@@ -9,12 +9,22 @@ import {
 } from './beauty-guide.js';
 import { NEWBIE_TEMPLATES, NEWBIE_TEMPLATE_COUNT, templateById, appendTemplateToCss } from './newbie-templates.js';
 
-const PROJECT_VERSION = 5;
+const PROJECT_VERSION = 6;
 const MAX_COMPONENTS = TARGETS.length;
 const MAX_DECORATIONS = 100;
 const MAX_CUSTOM_CSS = 120000;
 const MAX_CHAT_TURNS = 12;
 const MAX_PROJECT_ASSET_BYTES = 40 * 1024 * 1024;
+const AUTHOR_BANNER = '/* 该美化使用美化拼贴插件，插件作者：Gugethub/长夜何其多*/';
+const MAX_WISH_ITEMS = 40;
+const MAX_WISH_DELETED = 40;
+const MAX_WISH_ARCHIVES = 20;
+const MAX_WISH_ARCHIVE_ITEMS = 40;
+const MAX_WISH_CODE = 120000;
+const MAX_WISH_TOTAL = 240000;
+const DEFAULT_WISH_CHAT_HEIGHT = 420;
+const MIN_WISH_CHAT_HEIGHT = 180;
+const MAX_WISH_CHAT_HEIGHT = 900;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const SHADOWS = {
   none: 'none',
@@ -167,6 +177,71 @@ function normalizeCreator(value = {}) {
 
 function creatorForShare(value) {
   return { ...normalizeCreator(value), authorCredit: 'Gugethub' };
+}
+
+export function normalizeWishItem(value = {}, index = 0) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const code = typeof source.code === 'string' ? source.code.slice(0, MAX_WISH_CODE) : '';
+  const fallbackName = `许愿 ${index + 1}`;
+  return {
+    id: String(source.id || makeId()).replace(/[^\w-]/g, '').slice(0, 80) || makeId(),
+    name: String(source.name || fallbackName).replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || fallbackName,
+    code,
+    summary: String(source.summary || '').replace(/[\r\n]+/g, ' ').slice(0, 300),
+    prompt: String(source.prompt || '').replace(/[\r\n]+/g, ' ').slice(0, 300),
+    createdAt: Number.isFinite(Number(source.createdAt)) ? Number(source.createdAt) : Date.now(),
+  };
+}
+
+export function normalizeWishBox(value = {}) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const items = [];
+  let itemTotal = 0;
+  for (const raw of Array.isArray(source.items) ? source.items : []) {
+    if (items.length >= MAX_WISH_ITEMS) break;
+    const item = normalizeWishItem(raw, items.length);
+    if (!item.code.trim()) continue;
+    if (itemTotal + item.code.length > MAX_WISH_TOTAL) break;
+    itemTotal += item.code.length;
+    items.push(item);
+  }
+  const deleted = [];
+  let deletedTotal = 0;
+  for (const raw of Array.isArray(source.deleted) ? source.deleted : []) {
+    if (deleted.length >= MAX_WISH_DELETED) break;
+    const item = normalizeWishItem(raw, deleted.length);
+    if (!item.code.trim()) continue;
+    if (deletedTotal + item.code.length > MAX_WISH_TOTAL) break;
+    deletedTotal += item.code.length;
+    deleted.push({ ...item, deletedAt: Number.isFinite(Number(raw?.deletedAt)) ? Number(raw.deletedAt) : Date.now() });
+  }
+  const archives = [];
+  for (const raw of Array.isArray(source.archives) ? source.archives : []) {
+    if (archives.length >= MAX_WISH_ARCHIVES) break;
+    const archiveSource = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const archiveItems = [];
+    let archiveTotal = 0;
+    for (const rawItem of Array.isArray(archiveSource.items) ? archiveSource.items : []) {
+      if (archiveItems.length >= MAX_WISH_ARCHIVE_ITEMS) break;
+      const item = normalizeWishItem(rawItem, archiveItems.length);
+      if (!item.code.trim()) continue;
+      if (archiveTotal + item.code.length > MAX_WISH_TOTAL) break;
+      archiveTotal += item.code.length;
+      archiveItems.push(item);
+    }
+    archives.push({
+      id: String(archiveSource.id || makeId()).replace(/[^\w-]/g, '').slice(0, 80) || makeId(),
+      name: String(archiveSource.name || `存档 ${archives.length + 1}`).replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || `存档 ${archives.length + 1}`,
+      createdAt: Number.isFinite(Number(archiveSource.createdAt)) ? Number(archiveSource.createdAt) : Date.now(),
+      items: archiveItems,
+    });
+  }
+  return {
+    items,
+    deleted,
+    archives,
+    chatHeight: clampNumber(source.chatHeight, MIN_WISH_CHAT_HEIGHT, MAX_WISH_CHAT_HEIGHT, DEFAULT_WISH_CHAT_HEIGHT),
+  };
 }
 
 function makeId() {
@@ -330,6 +405,7 @@ function ensureProject(settings) {
       creator: normalizeCreator(),
       customCss: '',
       themeVars: [],
+      wishBox: normalizeWishBox(),
     };
   }
   const project = settings.visualProject;
@@ -341,6 +417,7 @@ function ensureProject(settings) {
   project.customCss = typeof project.customCss === 'string' ? project.customCss.slice(0, MAX_CUSTOM_CSS) : '';
   delete project.customJs;
   project.themeVars = normalizeThemeVars(project.themeVars);
+  project.wishBox = normalizeWishBox(project.wishBox);
   if (!Array.isArray(project.components)) project.components = defaultComponents();
   project.components = project.components.slice(0, MAX_COMPONENTS).filter((item) => item && typeof item === 'object'
     && (TARGET_BY_ID.has(String(item.targetId || '')) || safeSelector(item.selectorOverride))).map((item, index) => {
@@ -389,7 +466,7 @@ function ensureProject(settings) {
 
 export function validateCodeDraft(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('AI 回复格式不符合要求；请再试一次。');
-  if (Object.keys(data).some((key) => !['reply', 'summary', 'css', 'js', 'references', 'steps', 'template', 'imageLine', 'imageHint', 'previewWhere'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
+  if (Object.keys(data).some((key) => !['reply', 'summary', 'name', 'css', 'js', 'references', 'steps', 'template', 'imageLine', 'imageHint', 'previewWhere'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
   const reply = String(data.reply || data.summary || '').trim().slice(0, 1200);
   const hasCss = Object.hasOwn(data, 'css') && data.css !== null;
   // SillyTavern 的用户侧自定义只有 CSS；旧模型偶尔仍返回 js 字段，这里静默忽略，不保存也不报错。
@@ -408,7 +485,8 @@ export function validateCodeDraft(data) {
   const imageLine = data.imageLine === undefined || data.imageLine === null ? '' : String(data.imageLine).trim().slice(0, 300);
   const imageHint = data.imageHint === undefined || data.imageHint === null ? '' : String(data.imageHint).trim().slice(0, 300);
   const previewWhere = data.previewWhere === undefined || data.previewWhere === null ? '' : String(data.previewWhere).trim().slice(0, 200);
-  return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), hasCss, css: hasCss ? data.css : undefined, references, steps, template, imageLine, imageHint, previewWhere };
+  const name = data.name === undefined || data.name === null ? '' : String(data.name).replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
+  return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), name, hasCss, css: hasCss ? data.css : undefined, references, steps, template, imageLine, imageHint, previewWhere };
 }
 
 // 从说明文字里找出完整的 {...} / [...] 片段（尊重字符串与转义），只用于 JSON.parse 校验，不执行任何内容。
@@ -497,6 +575,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   let siteCoverageMeasured = false;
   let modalState = null;
   let recentPicks = [];
+  let wishEdit = null;
+  let longPressTimer = null;
+  let longPressStart = null;
+  let longPressTarget = null;
+  let suppressWishClickUntil = 0;
+  let chatResizeDrag = null;
 
   function settings() {
     const value = getSettings?.();
@@ -512,6 +596,36 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function project() {
     return ensureProject(settings());
+  }
+
+  function normalizedCssChunk(text) {
+    return String(text || '').replace(/\r\n/g, '\n').trim();
+  }
+
+  function wishBoxCss(current = project()) {
+    const base = normalizedCssChunk(current.customCss);
+    const seen = [];
+    const parts = [];
+    for (const item of current.wishBox?.items || []) {
+      const code = normalizedCssChunk(item.code);
+      if (!code) continue;
+      if (base.includes(code)) continue;
+      if (seen.some((previous) => previous.includes(code) || code.includes(previous))) continue;
+      seen.push(code);
+      parts.push(code);
+    }
+    return parts.join('\n\n');
+  }
+
+  function autoWishName(draft = {}, prompt = '') {
+    const direct = String(draft.name || '').replace(/[\r\n]+/g, ' ').trim();
+    if (direct) return direct.slice(0, 32);
+    const summary = String(draft.summary || '').replace(/[\r\n]+/g, ' ').trim();
+    const summaryLead = summary.split(/[。！？.!?；;]/)[0].replace(/^(?:好的|可以|已|我帮你|帮你|给你|这次|这套|这个)+/g, '').trim();
+    if (summaryLead.length >= 2) return summaryLead.slice(0, 22);
+    const promptLead = String(prompt || '').replace(/[\r\n]+/g, ' ').trim().replace(/^(?:请|帮我|把|将|我想|想要|希望|让|能不能)+/g, '').trim();
+    if (promptLead.length >= 2) return promptLead.slice(0, 22);
+    return `许愿 ${new Date().toLocaleString('zh-CN', { hour12: false })}`.slice(0, 32);
   }
 
   sitePreview = createSitePreview({
@@ -1198,12 +1312,207 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     </div>`;
   }
 
+  function formatWishTime(value) {
+    const date = new Date(Number(value) || Date.now());
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  function wishCodePreview(code) {
+    const firstLine = String(code || '').split('\n').map((line) => line.trim()).find(Boolean) || '';
+    return firstLine.length > 72 ? `${firstLine.slice(0, 72)}…` : firstLine;
+  }
+
+  function findWishItem(itemId) {
+    return project().wishBox.items.find((item) => item.id === String(itemId || '')) || null;
+  }
+
+  function findDeletedWish(itemId) {
+    return project().wishBox.deleted.find((item) => item.id === String(itemId || '')) || null;
+  }
+
+  function findWishArchive(archiveId) {
+    return project().wishBox.archives.find((archive) => archive.id === String(archiveId || '')) || null;
+  }
+
+  function renderWishBoxModal() {
+    const box = project().wishBox;
+    const items = box.items;
+    const archives = box.archives;
+    const itemRows = items.map((item) => `<button type="button" class="cue-ve-wish-item" data-ve-action="open-wish-item" data-id="${escapeHTML(item.id)}" data-ve-wish-item>
+      <span class="cue-ve-wish-item-main"><strong>${escapeHTML(item.name)}</strong><small>${escapeHTML(item.summary || '点一下直接进入 CSS 代码区修改这段代码')}</small></span>
+      <span class="cue-ve-wish-item-meta"><code>${escapeHTML(wishCodePreview(item.code))}</code><small>${escapeHTML(formatWishTime(item.createdAt))} · ${item.code.length.toLocaleString()} 字</small></span>
+    </button>`).join('');
+    const archiveRows = archives.map((archive) => `<button type="button" class="cue-ve-archive-item" data-ve-action="open-archive" data-id="${escapeHTML(archive.id)}" data-ve-archive-item>
+      <span class="cue-ve-archive-main"><strong>${escapeHTML(archive.name)}</strong><small>${archive.items.length} 项 · ${escapeHTML(formatWishTime(archive.createdAt))}</small></span>
+      <span class="cue-ve-archive-names">${escapeHTML(archive.items.map((item) => item.name).join('、') || '空存档')}</span>
+    </button>`).join('');
+    return `<div class="cue-ve-modal cue-ve-wishbox-modal" role="dialog" aria-modal="true" aria-label="许愿箱">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">许愿箱 · ${items.length} 项</span><h2>每次许愿的代码都在这里</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭许愿箱">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <div class="cue-ve-wishbox-toolbar" role="group" aria-label="许愿箱工具">
+          <button type="button" class="cue-ve-button" data-ve-action="archive-wish-box"${items.length ? '' : ' disabled'}>存档（把整套存下来）</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-trash"${box.deleted.length ? '' : ' disabled'}>垃圾桶（${box.deleted.length}）</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="restore-all-wishes"${box.deleted.length ? '' : ' disabled'}>恢复删除（${box.deleted.length}）</button>
+        </div>
+        <p class="cue-ve-wishbox-note">点一项直接进入「CSS 代码」并选中这段代码；<strong>长按一项</strong>会弹出铅笔改名和 ❌ 删除。垃圾桶左侧的「存档」会把当前整套许愿内容存成一份存档；每次存档都会保留，点存档可查看里面的代码，长按存档也能改名或删除。</p>
+        ${items.length ? `<div class="cue-ve-wishbox-list">${itemRows}</div>` : '<p class="cue-ve-empty">许愿箱还是空的。关掉这里，在聊天框里说出想法，点「聊天」生成代码；同意后会自动放进许愿箱，并起一个白话名字。</p>'}
+        <section class="cue-ve-wishbox-archives">
+          <h3>存档（${archives.length} 份）</h3>
+          <p>点存档可以查看曾经许愿过的代码；长按存档会出现铅笔改名和 ❌ 删除。</p>
+          ${archiveRows ? `<div class="cue-ve-archive-list">${archiveRows}</div>` : '<p class="cue-ve-empty">还没有存档。许愿箱里有内容时，点上面的「存档」把整套内容存下来。</p>'}
+        </section>
+        <div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="close-modal">关闭</button></div>
+      </div>
+    </div>`;
+  }
+
+  function renderWishActionsModal(itemId) {
+    const item = findWishItem(itemId);
+    if (!item) return '<div class="cue-ve-modal" role="dialog" aria-modal="true" aria-label="许愿项操作"><div class="cue-ve-modal-body"><p>这个许愿项已经不在许愿箱里了。</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="close-modal">关闭</button></div></div></div>';
+    return `<div class="cue-ve-modal cue-ve-wish-actions-modal" role="dialog" aria-modal="true" aria-label="许愿项操作">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">长按许愿项</span><h2>${escapeHTML(item.name)}</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭许愿项操作">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <p class="cue-ve-wishbox-note">长按许愿项会出现这个菜单；点铅笔改名字，点 ❌ 把它移到垃圾桶，之后还能在许愿箱里恢复删除。</p>
+        <details class="cue-ve-wish-item-code"><summary>先看看这项的代码（${item.code.length.toLocaleString()} 字）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(item.code)}</code></pre></details>
+        <div class="cue-ve-modal-actions">
+          <button type="button" class="cue-ve-button" data-ve-action="wish-rename-open" data-id="${escapeHTML(item.id)}">✏️ 改名字</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="wish-delete" data-id="${escapeHTML(item.id)}">❌ 删除</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="close-modal">关闭</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderWishRenameModal(itemId) {
+    const item = findWishItem(itemId);
+    if (!item) return renderWishActionsModal(itemId);
+    return `<div class="cue-ve-modal cue-ve-wish-rename-modal" role="dialog" aria-modal="true" aria-label="修改许愿项名字">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">修改许愿项名字</span><h2>${escapeHTML(item.name)}</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭改名">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <label class="cue-ve-field">新名字（白话一点，方便以后在许愿箱里找到）<input type="text" maxlength="40" data-ve-wish-rename-input value="${escapeHTML(item.name)}" placeholder="例如：磨砂玻璃聊天气泡"></label>
+        <div class="cue-ve-modal-actions">
+          <button type="button" class="cue-ve-button" data-ve-action="wish-rename-save" data-id="${escapeHTML(item.id)}">保存名字</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="wish-actions" data-id="${escapeHTML(item.id)}">返回</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderWishTrashModal() {
+    const deleted = project().wishBox.deleted;
+    const rows = deleted.map((item) => `<article class="cue-ve-trash-item">
+      <div><strong>${escapeHTML(item.name)}</strong><small>删除于 ${escapeHTML(formatWishTime(item.deletedAt))} · ${item.code.length.toLocaleString()} 字</small></div>
+      <p>${escapeHTML(wishCodePreview(item.code))}</p>
+      <div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="restore-wish" data-id="${escapeHTML(item.id)}">恢复这一项</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(item.code)}">复制代码</button></div>
+    </article>`).join('');
+    return `<div class="cue-ve-modal cue-ve-wish-trash-modal" role="dialog" aria-modal="true" aria-label="许愿箱垃圾桶">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">垃圾桶 · ${deleted.length} 项</span><h2>删除的许愿项可以先在这里找回</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭垃圾桶">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <p class="cue-ve-wishbox-note">点「恢复这一项」会把它放回许愿箱；也可以点「恢复删除」一次恢复全部。</p>
+        ${rows ? `<div class="cue-ve-trash-list">${rows}</div>` : '<p class="cue-ve-empty">垃圾桶是空的。</p>'}
+        <div class="cue-ve-modal-actions">
+          <button type="button" class="cue-ve-button" data-ve-action="restore-all-wishes"${deleted.length ? '' : ' disabled'}>恢复全部删除</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-box">返回许愿箱</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderArchiveActionsModal(archiveId) {
+    const archive = findWishArchive(archiveId);
+    if (!archive) return '<div class="cue-ve-modal" role="dialog" aria-modal="true" aria-label="存档操作"><div class="cue-ve-modal-body"><p>这份存档已经不存在了。</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="open-wish-box">返回许愿箱</button></div></div></div>';
+    return `<div class="cue-ve-modal cue-ve-archive-actions-modal" role="dialog" aria-modal="true" aria-label="存档操作">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">长按存档</span><h2>${escapeHTML(archive.name)}</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭存档操作">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <p class="cue-ve-wishbox-note">这份存档创建于 ${escapeHTML(formatWishTime(archive.createdAt))}，里面有 ${archive.items.length} 项许愿代码。</p>
+        <div class="cue-ve-modal-actions">
+          <button type="button" class="cue-ve-button" data-ve-action="archive-rename-open" data-id="${escapeHTML(archive.id)}">✏️ 改名字</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="archive-delete" data-id="${escapeHTML(archive.id)}">❌ 删除存档</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-archive" data-id="${escapeHTML(archive.id)}">查看存档内容</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderArchiveRenameModal(archiveId) {
+    const archive = findWishArchive(archiveId);
+    if (!archive) return renderArchiveActionsModal(archiveId);
+    return `<div class="cue-ve-modal cue-ve-archive-rename-modal" role="dialog" aria-modal="true" aria-label="修改存档名字">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">修改存档名字</span><h2>${escapeHTML(archive.name)}</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭存档改名">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <label class="cue-ve-field">新存档名<input type="text" maxlength="40" data-ve-archive-rename-input value="${escapeHTML(archive.name)}" placeholder="例如：整套磨砂玻璃方案"></label>
+        <div class="cue-ve-modal-actions">
+          <button type="button" class="cue-ve-button" data-ve-action="archive-rename-save" data-id="${escapeHTML(archive.id)}">保存名字</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="archive-actions" data-id="${escapeHTML(archive.id)}">返回</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderArchiveDetailModal(archiveId) {
+    const archive = findWishArchive(archiveId);
+    if (!archive) return renderArchiveActionsModal(archiveId);
+    const allCode = archive.items.map((item) => `/* 许愿：${item.name} */\n${item.code}`).join('\n\n');
+    const rows = archive.items.map((item) => `<article class="cue-ve-archive-detail-item">
+      <header><h3>${escapeHTML(item.name)}</h3><small>${escapeHTML(formatWishTime(item.createdAt))} · ${item.code.length.toLocaleString()} 字</small></header>
+      ${item.summary ? `<p>${escapeHTML(item.summary)}</p>` : ''}
+      <pre class="cue-ve-code-block"><code>${escapeHTML(item.code)}</code></pre>
+      <div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(item.code)}">复制这一项的代码</button></div>
+    </article>`).join('');
+    return `<div class="cue-ve-modal cue-ve-archive-detail-modal" role="dialog" aria-modal="true" aria-label="存档内容">
+      <header class="cue-ve-modal-head">
+        <div><span class="cue-ve-eyebrow">存档 · ${archive.items.length} 项</span><h2>${escapeHTML(archive.name)}</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭存档内容">关闭</button>
+      </header>
+      <div class="cue-ve-modal-body">
+        <p class="cue-ve-wishbox-note">这里保留着当时整套许愿箱里的代码，可以逐项复制，也可以复制整套。</p>
+        ${rows || '<p class="cue-ve-empty">这份存档里没有代码。</p>'}
+        <textarea hidden readonly data-ve="archive-all-code">${escapeHTML(allCode)}</textarea>
+        <div class="cue-ve-modal-actions">
+          <button type="button" class="cue-ve-button" data-ve-copy-target="[data-ve='archive-all-code']"${allCode ? '' : ' disabled'}>复制整套存档代码</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="archive-actions" data-id="${escapeHTML(archive.id)}">存档操作</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-box">返回许愿箱</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderModal() {
     const layer = root?.querySelector('[data-ve="modal"]');
     if (!layer) return;
     if (!modalState) { layer.hidden = true; layer.innerHTML = ''; return; }
     layer.hidden = false;
-    layer.innerHTML = `<div class="cue-ve-modal-backdrop" data-ve-modal-backdrop></div>${modalState.kind === 'guide' ? renderGuideModal(modalState.chapterId) : modalState.kind === 'templates' ? renderTemplatesModal() : renderInfoModal(modalState.targetId)}`;
+    let content = '';
+    if (modalState.kind === 'guide') content = renderGuideModal(modalState.chapterId);
+    else if (modalState.kind === 'templates') content = renderTemplatesModal();
+    else if (modalState.kind === 'wishbox') content = renderWishBoxModal();
+    else if (modalState.kind === 'wish-actions') content = renderWishActionsModal(modalState.id);
+    else if (modalState.kind === 'wish-rename') content = renderWishRenameModal(modalState.id);
+    else if (modalState.kind === 'wish-trash') content = renderWishTrashModal();
+    else if (modalState.kind === 'archive-actions') content = renderArchiveActionsModal(modalState.id);
+    else if (modalState.kind === 'archive-rename') content = renderArchiveRenameModal(modalState.id);
+    else if (modalState.kind === 'archive-detail') content = renderArchiveDetailModal(modalState.id);
+    else content = renderInfoModal(modalState.targetId);
+    layer.innerHTML = `<div class="cue-ve-modal-backdrop" data-ve-modal-backdrop></div>${content}`;
     const modal = layer.querySelector('.cue-ve-modal');
     if (modal) modal.scrollTop = 0;
     const body = layer.querySelector('.cue-ve-modal-body');
@@ -1349,13 +1658,15 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       rules.push(`/* 自由图源装饰：从上到下依次叠放；编辑台支持独立位置、宽度和透明度 */\nbody::after {\n  content: "";\n  position: fixed;\n  inset: 0;\n  z-index: 20;\n  pointer-events: none;\n  background-image: ${backgrounds.join(', ')};\n  background-position: ${positions.join(', ')};\n  background-size: ${sizes.join(', ')};\n  background-repeat: no-repeat;\n}`);
     }
     const css = [themeVarsCss(current.themeVars), rules.join('\n\n')].filter(Boolean).join('\n\n');
-    return `/* 作者：Gugethub */${css ? `\n${css}` : ''}`;
+    return `${AUTHOR_BANNER}${css ? `\n${css}` : ''}`;
   }
 
-  function fullCss({ usePending = false, imageSources = null } = {}) {
+  function fullCss({ usePending = false, imageSources = null, includeWishes = false } = {}) {
     const current = project();
     const authoredCss = usePending && pendingCodeDraft?.hasCss ? pendingCodeDraft.customCss : current.customCss;
-    return [generateCss({ usePending, imageSources }), authoredCss].filter(Boolean).join('\n\n');
+    const parts = [generateCss({ usePending, imageSources }), authoredCss];
+    if (includeWishes) parts.push(wishBoxCss(current));
+    return parts.filter(Boolean).join('\n\n');
   }
 
   function updatePreview() {
@@ -1622,7 +1933,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const assets = imageAssets();
     const options = assets.map((item) => `<option value="${escapeHTML(item.id)}"${item.id === creator.coverAssetId ? ' selected' : ''}>${escapeHTML(item.name || '未命名图片')}</option>`).join('');
     const cover = imageAssetFor(creator.coverAssetId);
-    inspector.innerHTML = `<div class="cue-ve-work-card"><span class="cue-ve-eyebrow">可分享的作品资料</span><h2>${escapeHTML(current.name || '我的美化作品')}</h2><p>作品名称、介绍和封面由你决定；作品 CSS 注释和作品包的来源信息会注明作者 Gugethub，不会覆盖你填写的创作者署名。</p><label class="cue-ve-field">作品作者署名<input type="text" maxlength="80" data-ve-work="author" value="${escapeHTML(creator.author)}" placeholder="填写这套作品的创作者名"></label><label class="cue-ve-field">作品介绍<textarea rows="4" maxlength="800" data-ve-work="description" placeholder="介绍这套美化的灵感、适用页面或使用方式">${escapeHTML(creator.description)}</textarea></label><label class="cue-ve-field">作品标签<input type="text" maxlength="300" data-ve-work="tags" value="${escapeHTML(creator.tags.join('，'))}" placeholder="例如：夜色，柔和，聊天"></label><label class="cue-ve-field">分享说明<textarea rows="3" maxlength="500" data-ve-work="shareNote" placeholder="可留空，也可写转载说明">${escapeHTML(creator.shareNote)}</textarea></label><label class="cue-ve-field">作品封面（从已导入图源选择）<select data-ve-work="coverAssetId"><option value="">暂不设置封面</option>${options}</select></label>${cover?.src ? `<img class="cue-ve-work-cover" src="${escapeHTML(cover.src)}" alt="作品封面预览">` : ''}<button type="button" class="cue-ve-button" data-ve-action="export-project">导出可分享作品包</button><p class="cue-ve-work-note">作品包包含项目设置、图源素材、生成所需的区域和你的作品资料；不包含 API Key、AI 对话或酒馆私人数据。单独 CSS 通过本地文件导入或导出，插件不会直接写入酒馆。</p></div>`;
+    inspector.innerHTML = `<div class="cue-ve-work-card"><span class="cue-ve-eyebrow">可分享的作品资料</span><h2>${escapeHTML(current.name || '我的美化作品')}</h2><p>作品名称、介绍和封面由你决定；导出 CSS 和作品包里的 CSS 会保留作者署名，不会覆盖你填写的创作者署名。</p><div class="cue-ve-author-signature"><strong>导出文件第一行署名（逐字固定）</strong><code>${escapeHTML(AUTHOR_BANNER)}</code><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(AUTHOR_BANNER)}">复制这句署名</button></div><label class="cue-ve-field">作品作者署名<input type="text" maxlength="80" data-ve-work="author" value="${escapeHTML(creator.author)}" placeholder="填写这套作品的创作者名"></label><label class="cue-ve-field">作品介绍<textarea rows="4" maxlength="800" data-ve-work="description" placeholder="介绍这套美化的灵感、适用页面或使用方式">${escapeHTML(creator.description)}</textarea></label><label class="cue-ve-field">作品标签<input type="text" maxlength="300" data-ve-work="tags" value="${escapeHTML(creator.tags.join('，'))}" placeholder="例如：夜色，柔和，聊天"></label><label class="cue-ve-field">分享说明<textarea rows="3" maxlength="500" data-ve-work="shareNote" placeholder="可留空，也可写转载说明">${escapeHTML(creator.shareNote)}</textarea></label><label class="cue-ve-field">作品封面（从已导入图源选择）<select data-ve-work="coverAssetId"><option value="">暂不设置封面</option>${options}</select></label>${cover?.src ? `<img class="cue-ve-work-cover" src="${escapeHTML(cover.src)}" alt="作品封面预览">` : ''}<button type="button" class="cue-ve-button" data-ve-action="export-project">导出可分享作品包</button><p class="cue-ve-work-note">作品包包含项目设置、图源素材、生成所需的区域、许愿箱和你的作品资料；不包含 API Key、AI 对话或酒馆私人数据。单独 CSS 通过本地文件导入或导出，插件不会直接写入酒馆。</p></div>`;
   }
 
   function renderPropertyInspector() {
@@ -1787,6 +2098,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const configured = !!(String(api.endpoint || '').trim() && String(api.model || '').trim());
     const component = selectedComponent();
     const selector = component ? componentSelector(component) : '';
+    const box = project().wishBox;
     const renderTurn = (turn, turnIndex) => {
       const steps = Array.isArray(turn.steps) && turn.steps.length ? `<ol class="cue-ve-chat-steps">${turn.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join('')}</ol>` : '';
       const refs = Array.isArray(turn.references) && turn.references.length ? `<div class="cue-ve-chat-refs" aria-label="参考类名">${turn.references.map((ref) => `<span class="cue-ve-chat-ref">${ref.serialLabel ? `<span class="cue-ve-serial-badge" title="序号只用来找位置，不会写进 CSS">${escapeHTML(ref.serialLabel)}</span>` : ''}<button type="button" data-ve-copy="${escapeHTML(ref.selector)}" title="点一下复制这个选择器"><code>${escapeHTML(ref.selector)}</code></button><small>${escapeHTML(ref.label || '')}${ref.why ? ` · ${escapeHTML(ref.why)}` : ''}</small>${ref.targetId && TARGET_BY_ID.has(ref.targetId) ? `<button type="button" class="cue-ve-ref-info" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(ref.targetId)}">说明</button>` : ''}<button type="button" class="cue-ve-ref-send" data-ve-action="send-ref-to-code" data-selector="${escapeHTML(ref.selector)}" data-label="${escapeHTML(ref.label || '')}">发到代码区</button></span>`).join('')}</div>` : '';
@@ -1795,30 +2107,39 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       const imageHint = String(turn.imageHint || '');
       const previewWhere = String(turn.previewWhere || '');
       const codeBlock = codeText ? `<div class="cue-ve-chat-code"><strong>${escapeHTML(turn.codeTitle || '完整 CSS 模板（可直接复制）')}</strong><pre class="cue-ve-code-block"><code>${escapeHTML(codeText)}</code></pre><div class="cue-ve-chat-code-actions"><button type="button" class="cue-ve-button" data-ve-copy="${escapeHTML(codeText)}">复制这段 CSS</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="append-chat-code" data-turn-index="${turnIndex}">追加到代码区并预览</button></div>${imageLine || imageHint ? `<p class="cue-ve-image-hint"><strong>换图改第 ${escapeHTML(imageLine || '1')} 行：</strong>${escapeHTML(imageHint || '把 url("...") 里的地址换成你的图片直链')}</p>` : ''}${previewWhere ? `<p class="cue-ve-preview-where"><strong>去哪看效果：</strong>${escapeHTML(previewWhere)}</p>` : ''}</div>` : '';
-      return `<div class="cue-ve-chat-turn is-${turn.role}"><b>${turn.role === 'user' ? '你的许愿' : turn.local ? '本地教学助手（未连接 AI）' : 'AI 草稿'}</b><p>${escapeHTML(turn.text)}</p>${codeBlock}${steps}${refs}</div>`;
+      const label = turn.notice ? '工作台' : turn.role === 'user' ? '你的许愿' : turn.local ? '本地教学助手（未连接 AI）' : 'AI 草稿';
+      return `<div class="cue-ve-chat-turn is-${turn.role}${turn.notice ? ' is-notice' : ''}"><b>${label}</b><p>${escapeHTML(turn.text)}</p>${codeBlock}${steps}${refs}</div>`;
     };
     const log = chatTurns.length
       ? chatTurns.map((turn, turnIndex) => renderTurn(turn, turnIndex)).join('')
       : `<div class="cue-ve-wish-empty"><strong>说出想法就行，不用懂代码</strong><p>点一句示例，或者直接写下你想改成的样子。</p><div class="cue-ve-wish-examples" aria-label="许愿示例">${WISH_EXAMPLES.map((item) => `<button type="button" data-ve-wish="${escapeHTML(item)}">${escapeHTML(item)}</button>`).join('')}</div></div>`;
     inspector.innerHTML = `<div class="cue-ve-assistant cue-ve-code-assistant cue-ve-wish">
       <div class="cue-ve-wish-scroll">
-        <div class="cue-ve-assistant-intro"><strong>对 AI 许愿 · 说出想法就能改，不懂类名也能问</strong><p>AI 会读取当前 CSS 和预览里的真实酒馆页面，写好草稿先给你看；不知道要改哪个类名，就直接问“新手怎么美化聊天气泡”，它会用白话教你、给出参考类名和步骤。每个目录项都有序号（如 #123），只用来找位置和指路，不会写进 CSS；点左栏或说明弹窗里的“问 AI”，会把序号、名称和选择器一起带进对话。</p>
-          <div class="cue-ve-assistant-links"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">抄作业模板库（先套一套再改）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不用 AI 也能看）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="images">图源与引图</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="effects">效果教程</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="ai">怎么向 AI 许愿</button></div>
-          ${configured ? '' : '<p class="cue-ve-local-teach-hint">还没填 AI 服务：现在直接提问也可以，会用工作台内置的目录和教程回答你（不会改代码）。</p>'}
-        </div>
         <details class="cue-ve-api-settings"${configured ? '' : ' open'}><summary>${configured ? 'AI 服务已配置（点这里可修改）' : '第一次用：先填你的 AI 服务'}</summary>
           <label class="cue-ve-field">Chat Completions API 地址<input type="url" data-ve-api="endpoint" value="${escapeHTML(api.endpoint)}" placeholder="https://服务地址/v1/chat/completions" autocomplete="url"></label>
           <label class="cue-ve-field">模型名称<input type="text" data-ve-api="model" value="${escapeHTML(api.model)}" placeholder="填写服务支持的模型名" autocomplete="off"></label>
           <label class="cue-ve-field">API Key（只在此工作台打开时保留）<input type="password" data-ve-api="key" value="${escapeHTML(apiKey)}" placeholder="可留空；不会保存或导出" autocomplete="off"></label>
           <p>会发送你的问题、当前 CSS、酒馆版本、视口和选区；不会读取或发送酒馆聊天消息正文。请求发往你填写的 API 服务。</p>
+          ${configured ? '' : '<p class="cue-ve-local-teach-hint">还没填 AI 服务也可以直接提问：会用工作台内置的目录和教程回答（不会改代码）。</p>'}
         </details>
         <details class="cue-ve-ai-context" aria-label="即将提供给 AI 的工作台上下文"${aiTargetContext ? ' open' : ''}><summary>AI 能看到的真实上下文</summary><span>酒馆：${escapeHTML(hostVersion())}</span><span>设备布局：${escapeHTML(workbenchMode())} · ${Math.round(viewportWidth())}×${Math.round(viewportHeight())}</span><span>选中区域：${escapeHTML(component?.name || '尚未选中；可先到真实预览页点选')}</span>${selector ? `<code>${escapeHTML(selector)}</code>` : ''}${aiTargetContext ? `<span class="cue-ve-ai-context-target">本次问 AI 的目标：${escapeHTML(aiTargetContext.serialLabel || '自由点选')}「${escapeHTML(aiTargetContext.label)}」<code>${escapeHTML(aiTargetContext.selector)}</code><button type="button" class="cue-ve-mini-button" data-ve-action="clear-ai-context">不指定了</button></span>` : ''}</details>
         ${renderCodeDraftActions()}
-        <div class="cue-ve-chat-log" data-ve="chat-log" aria-live="polite">${log}</div>
+        <div class="cue-ve-wish-window" data-ve-wish-window style="height:${box.chatHeight}px">
+          <div class="cue-ve-chat-log" data-ve="chat-log" aria-live="polite">${log}</div>
+          <button type="button" class="cue-ve-chat-resize" data-ve-chat-resize aria-label="上下拖动调整聊天窗口高度" title="按住上下拖动，放大或缩小聊天窗口"><span aria-hidden="true">↕</span><small>上下拖动</small></button>
+        </div>
         <div class="cue-ve-chat-error" data-ve="assistant-status" role="status"></div>
-        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：CSS 会临时显示在真实酒馆页面，检查后接受并保存到作品，或丢弃草稿。</p>
+        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：CSS 会临时显示在真实酒馆页面，检查后同意并放进许愿箱，或丢弃草稿继续聊。</p>
       </div>
-      <form data-ve="assistant-form" class="cue-ve-chat-form cue-ve-wish-form"><label for="cue-ve-chat-input">你想把酒馆改成什么样？</label><textarea id="cue-ve-chat-input" rows="3" maxlength="3000" placeholder="例如：聊天气泡改成半透明磨砂玻璃，字再亮一点…"></textarea><button type="submit" class="cue-ve-button"${isRequesting ? ' disabled' : ''}>${isRequesting ? '正在读取上下文并生成…' : '许愿并生成代码'}</button></form>
+      <form data-ve="assistant-form" class="cue-ve-chat-form cue-ve-wish-form">
+        <label for="cue-ve-chat-input">你想把酒馆改成什么样？</label>
+        <textarea id="cue-ve-chat-input" rows="3" maxlength="3000" placeholder="例如：聊天气泡改成半透明磨砂玻璃，字再亮一点…"></textarea>
+        <div class="cue-ve-wish-actions">
+          <button type="button" class="cue-ve-button cue-ve-button-secondary cue-ve-wish-box-button" data-ve-action="open-wish-box">许愿箱 <span class="cue-ve-wish-count">${box.items.length}</span></button>
+          <button type="submit" class="cue-ve-button cue-ve-wish-chat-button"${isRequesting ? ' disabled' : ''}>${isRequesting ? '正在生成…' : '聊天'}</button>
+        </div>
+        <small class="cue-ve-wish-form-hint">点「聊天」发送想法并生成代码；点「许愿箱」查看每次许愿的代码。点许愿项直接去 CSS 代码区修改，长按可改名或删除。</small>
+      </form>
     </div>`;
     const node = inspector.querySelector('[data-ve="chat-log"]');
     if (node && chatTurns.length) node.scrollTop = node.scrollHeight;
@@ -1914,7 +2235,8 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   function renderCodeDraftActions(showOpenCode = activeTab !== 'code') {
     if (!pendingCodeDraft?.hasCss) return '';
     const openCode = showOpenCode ? '<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-code-draft">去代码页检查</button>' : '';
-    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 尚未保存</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（CSS 草稿）</p><p>CSS 草稿已临时放到真实酒馆页面预览，检查满意后接受并保存到作品。</p><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">接受并保存到作品</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openCode}</div></section>`;
+    const draftName = String(pendingCodeDraft.name || '').trim();
+    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 尚未保存${draftName ? ` · 将命名为「${escapeHTML(draftName)}」` : ''}</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（CSS 草稿）</p><p>CSS 草稿已临时放到真实酒馆页面预览，检查满意后点“同意并放进许愿箱”，工作台会把它放进许愿箱并同时写入 CSS 代码区。</p><details class="cue-ve-draft-code"><summary>查看这份临时 CSS 草稿（${String(pendingCodeDraft.customCss || '').length.toLocaleString()} 字）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(pendingCodeDraft.customCss || '')}</code></pre></details><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">同意并放进许愿箱</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openCode}</div></section>`;
   }
 
   function findNextCodeMatch() {
@@ -1935,13 +2257,41 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   function acceptCodeDraft() {
     if (!pendingCodeDraft) return;
     const current = project();
-    if (pendingCodeDraft.hasCss) current.customCss = pendingCodeDraft.customCss;
+    let savedName = '';
+    if (pendingCodeDraft.hasCss) {
+      const code = String(pendingCodeDraft.customCss || '').slice(0, MAX_CUSTOM_CSS);
+      if (!code.trim()) { setStatus('这份草稿里没有可保存的 CSS。', true); return; }
+      current.customCss = code;
+      savedName = autoWishName({ name: pendingCodeDraft.name, summary: pendingCodeDraft.summary }, pendingCodeDraft.prompt || '');
+      const item = normalizeWishItem({
+        id: makeId(), name: savedName, code,
+        summary: pendingCodeDraft.summary || '', prompt: pendingCodeDraft.prompt || '', createdAt: Date.now(),
+      }, 0);
+      const existingIndex = current.wishBox.items.findIndex((wish) => normalizedCssChunk(wish.code) === normalizedCssChunk(code));
+      if (existingIndex >= 0) {
+        const existing = current.wishBox.items.splice(existingIndex, 1)[0];
+        existing.name = item.name;
+        existing.code = code;
+        existing.summary = item.summary;
+        existing.prompt = item.prompt;
+        existing.createdAt = item.createdAt;
+        current.wishBox.items.unshift(existing);
+      } else {
+        current.wishBox.items.unshift(item);
+      }
+      current.wishBox = normalizeWishBox(current.wishBox);
+    }
     const summary = pendingCodeDraft.summary;
     pendingCodeDraft = null;
+    wishEdit = null;
+    if (savedName) {
+      chatTurns.push({ role: 'assistant', text: `已同意并放进许愿箱「${savedName}」，同时写入 CSS 代码区。点许愿箱里这一项可以直接修改代码。`, notice: true });
+      chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
+    }
     save();
     updatePreview();
     renderAll();
-    setStatus(`已接受 AI 草稿并保存到本地作品：${summary}`);
+    setStatus(savedName ? `已同意并放进许愿箱「${savedName}」，同时写入 CSS 代码区。` : `已接受 AI 草稿并保存到本地作品：${summary}`);
   }
 
   function discardCodeDraft() {
@@ -1952,22 +2302,70 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     setStatus('已丢弃 AI 草稿；原有 CSS 代码和作品设置保持不变。');
   }
 
+  function commitWishEdit({ silent = false } = {}) {
+    if (!wishEdit) return false;
+    const current = project();
+    const item = current.wishBox.items.find((wish) => wish.id === String(wishEdit.itemId || '')) || null;
+    if (item) item.code = String(current.customCss || '').slice(0, MAX_WISH_CODE);
+    const name = item?.name || wishEdit.name || '';
+    wishEdit = null;
+    save();
+    if (!silent) setStatus(item ? `已把修改保存到许愿项「${name}」，当前 CSS 代码区也保持这份内容。` : '这个许愿项已经不在了，已退出修改。');
+    return true;
+  }
+
+  function cancelWishEdit() {
+    if (!wishEdit) { setStatus('现在没有正在修改的许愿项。'); return; }
+    const current = project();
+    const item = findWishItem(wishEdit.itemId);
+    const name = item?.name || wishEdit.name || '';
+    current.customCss = String(wishEdit.beforeCss || '').slice(0, MAX_CUSTOM_CSS);
+    wishEdit = null;
+    save();
+    renderAll();
+    setStatus(name ? `已取消修改许愿项「${name}」，CSS 恢复到修改前的内容。` : '已取消修改，CSS 恢复到修改前的内容。');
+  }
+
+  function focusWishEditor() {
+    const box = root?.querySelector('#cue-ve-code-editor');
+    if (!box) return;
+    box.scrollIntoView({ block: 'center', inline: 'nearest' });
+    box.focus({ preventScroll: true });
+    try { box.setSelectionRange(0, box.value.length); } catch { /* 某些浏览器不支持全选时保持光标即可。 */ }
+    box.scrollTop = 0;
+  }
+
+  async function copyFullCss() {
+    try {
+      const portable = await portableImageData();
+      const css = fullCss({ usePending: true, imageSources: portable.sources, includeWishes: true });
+      const ok = await copyTextToClipboard(css, { document, navigator: window.navigator });
+      setStatus(ok ? `已复制完整 CSS（${css.length.toLocaleString()} 字，含许愿箱与本地图源）；第一行是固定作者署名。` : '复制失败；请手动选中代码或使用“导出完整 CSS 到本地”。', !ok);
+    } catch (error) {
+      setStatus(error?.message || '完整 CSS 复制失败。', true);
+    }
+  }
+
   function renderCode() {
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
     const value = codeValue('customCss');
     const pending = !!pendingCodeDraft?.hasCss;
+    if (wishEdit && !findWishItem(wishEdit.itemId)) wishEdit = null;
+    const editingWish = wishEdit ? findWishItem(wishEdit.itemId) : null;
     const savedCss = generateCss();
     inspector.innerHTML = `<div class="cue-ve-code-panel cue-ve-code-workbench">
       <header class="cue-ve-code-heading"><strong>代码工作区</strong><span data-ve="code-char-count">${value.length.toLocaleString()} 字</span></header>
       <p class="cue-ve-code-intro">右侧直接编辑 CSS，中央显示当前真实 SillyTavern 页面。CSS 输入后即时临时预览；自动生成的 CSS 可折叠查看。保存与文件导入 / 导出都由你控制。</p>
+      ${editingWish ? `<div class="cue-ve-wish-edit-banner" data-ve-wish-edit-banner><div><strong>正在修改许愿项「${escapeHTML(editingWish.name)}」</strong><p>下面代码区已经换成这项的代码并自动选中。改完点“保存到许愿项”；点“取消修改”会恢复修改前的 CSS。</p></div><div class="cue-ve-wish-edit-actions"><button type="button" class="cue-ve-button" data-ve-action="save-wish-edit">保存到许愿项</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="cancel-wish-edit">取消修改</button></div></div>` : ''}
       ${recentPicks.length ? `<div class="cue-ve-recent-picks" aria-label="最近点选的类名"><strong>最近点选的类名（点一下再插入一个空规则）</strong>${recentPicks.map((pick, index) => `<span class="cue-ve-recent-pick"><button type="button" data-ve-action="insert-recent-pick" data-index="${index}"><strong>${escapeHTML(pick.label)}</strong><code>${escapeHTML(pick.selector)}</code></button><button type="button" data-ve-copy="${escapeHTML(pick.selector)}" aria-label="复制 ${escapeHTML(pick.selector)}">复制</button></span>`).join('')}</div>` : ''}
       <p class="cue-ve-code-tip">不知道写什么？<button type="button" class="cue-ve-link-button" data-ve-action="open-templates">打开抄作业模板库（一键追加，不覆盖已有代码）</button>，或<button type="button" class="cue-ve-link-button" data-ve-action="apply-template" data-template-id="full-site-demo">一键追加整套示例（整站）</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="images">第 4 章图源与引图</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="effects">第 6 章效果教程</button>，或在「真实预览」里点选页面元素后点「类名发到代码区」。</p>
       <div class="cue-ve-code-search"><label class="cue-ve-field">在当前 CSS 中查找<input type="search" data-ve-code-search value="${escapeHTML(cssSearchQuery)}" placeholder="输入要查找的代码或选择器"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-code-next">查找下一处</button></div>
-      <label class="cue-ve-field cue-ve-code-editor-label">CSS 代码（${pending ? 'AI 未保存草稿' : '输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="customCss" placeholder="例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。">${escapeHTML(value)}</textarea></label>
+      <label class="cue-ve-field cue-ve-code-editor-label">CSS 代码（${pending ? 'AI 未保存草稿' : editingWish ? `正在修改许愿项「${escapeHTML(editingWish.name)}」` : '输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="customCss" placeholder="例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。">${escapeHTML(value)}</textarea></label>
       <div class="cue-ve-code-actions">
         <button type="button" class="cue-ve-button" data-ve-action="save-code"${pending ? ' disabled' : ''}>保存代码</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy-target="#cue-ve-code-editor">复制当前 CSS 代码</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="copy-full-css">复制完整 CSS（含署名）</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="refresh-code-preview">更新 CSS 预览</button>
         <button type="button" class="cue-ve-button" data-ve-action="download-css">导出完整 CSS 到本地</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-css">从本地导入 CSS</button>
@@ -2420,7 +2818,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   async function exportProject() {
-    if (pendingCodeDraft) { setStatus('还有未接受的 AI 代码草稿；请先在代码页检查并“接受并保存”，或丢弃草稿后再导出作品包。', true); return; }
+    if (pendingCodeDraft) { setStatus('还有未接受的 AI 代码草稿；请先在代码页检查并“同意并放进许愿箱”，或丢弃草稿后再导出作品包。', true); return; }
     const current = project();
     let portable;
     try { portable = await portableImageData(); }
@@ -2438,18 +2836,21 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         assets: portable.assets,
         themeVars: normalizeThemeVars(current.themeVars),
         customCss: current.customCss,
+        wishBox: normalizeWishBox(current.wishBox),
+        exportedCss: fullCss({ imageSources: portable.sources, includeWishes: true }),
       },
     };
     downloadFile(`${safeFilename(current.name)}.stwork.json`, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
-    setStatus('可分享作品包已导出；图源、页面位置、创作者资料和项目设置已打包，不含 API Key、AI 对话或酒馆私人数据。');
+    setStatus('可分享作品包已导出；图源、页面位置、许愿箱、创作者资料和项目设置已打包，不含 API Key、AI 对话或酒馆私人数据。');
   }
 
   async function exportCss() {
-    if (pendingCodeDraft?.hasCss) { setStatus('还有未接受的 AI CSS 草稿；先检查并“接受并保存”，或丢弃草稿后再导出完整 CSS。', true); return; }
+    if (pendingCodeDraft?.hasCss) { setStatus('还有未接受的 AI CSS 草稿；先检查并“同意并放进许愿箱”，或丢弃草稿后再导出完整 CSS。', true); return; }
     try {
       const portable = await portableImageData();
-      downloadFile(`${safeFilename(project().name)}.css`, fullCss({ imageSources: portable.sources }), 'text/css;charset=utf-8');
-      setStatus('CSS 已导出；本地图源已转换为可携带的数据地址。');
+      const css = fullCss({ imageSources: portable.sources, includeWishes: true });
+      downloadFile(`${safeFilename(project().name)}.css`, css, 'text/css;charset=utf-8');
+      setStatus(`CSS 已导出（${css.length.toLocaleString()} 字，含许愿箱）；第一行是固定作者署名，本地图源已转换为可携带的数据地址。`);
     } catch (error) { setStatus(error?.message || 'CSS 导出失败。', true); }
   }
 
@@ -2483,7 +2884,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (file.size > 60_000_000) { setStatus('项目文件不能超过 60 MB。', true); return; }
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed?.format !== 'cue-visual-style-project' || ![1, 2, 3, 4, PROJECT_VERSION].includes(parsed?.version) || !parsed.project || typeof parsed.project !== 'object') {
+      if (parsed?.format !== 'cue-visual-style-project' || ![1, 2, 3, 4, 5, PROJECT_VERSION].includes(parsed?.version) || !parsed.project || typeof parsed.project !== 'object') {
         throw new Error('这不是支持的美化项目 JSON 文件。');
       }
       const incoming = parsed.project;
@@ -2562,13 +2963,16 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       current.selectedDecorationId = '';
       current.selectedId = checkedComponents[0]?.id || '';
       current.customCss = String(incoming.customCss || '').slice(0, MAX_CUSTOM_CSS);
+      current.wishBox = normalizeWishBox(incoming.wishBox);
       // 旧作品包可能带有 customJs；酒馆用户侧只有 CSS，这里容错忽略，不保留也不报错。
       delete current.customJs;
       current.themeVars = normalizeThemeVars(incoming.themeVars);
       pendingSuggestion = null;
+      pendingCodeDraft = null;
+      wishEdit = null;
       save();
       renderAll();
-      setStatus(`作品已导入并保存：${checkedComponents.length} 个页面位置、${checkedDecorations.length} 张自由贴图；不会自动修改酒馆样式。`);
+      setStatus(`作品已导入并保存：${checkedComponents.length} 个页面位置、${checkedDecorations.length} 张自由贴图、${current.wishBox.items.length} 项许愿；不会自动修改酒馆样式。`);
     } catch (error) {
       setStatus(error?.message || '无法导入这个项目。', true);
     }
@@ -2670,13 +3074,13 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
 1. 只能引用 references、用户现有代码或 selected 里真实出现过的选择器；不确定的类名不要编造，改为教用户在真实预览里点“点选页面区域”，再点“类名发到代码区”。不要假设不存在的页面、角色，不要要求读取聊天正文。
 2. 先给模板再教改：reply 先说明改哪里（白话名 + 官方术语 + 选择器），再给教学步骤 steps（2～6 条，每条一句）。教学模板写进 template 字段：完整、可直接贴进“CSS 代码”的 CSS，每行属性后带 /* 白话 */ 注释；imageLine 写“换图改第几行”（例如“3”或“第 3 行”），imageHint 写怎么换图（本地图片导入会内嵌 data:image；网络图用 https 直链，不要 blob: 或本地路径），previewWhere 写去哪看效果（例如“中央真实预览的聊天区域”）。用户说“我想把聊天背景换成一张图但不会”时，直接给背景图模板、换图步骤和预览位置。
 3. 序号（serialLabel，如 #123）只用来在界面里找位置和指路，绝不能写进 CSS 选择器、CSS 注释、模板代码或导出文件；reply 里提到某个区域时先写序号再写白话名和选择器，例如“#123「聊天气泡」（.mes_text）”。如果 selected 或 focusedTarget 有 serialLabel，回答必须引用这个序号。references 最多 6 条，只放本次真正用到的参考类名，格式 [{"label":"聊天气泡","serialLabel":"#123","selector":".mes_text","why":"一句话为什么用它"}]；没有就给空数组。
-4. css 是给 CSS 编辑器的完整替换版本，不是片段：保留用户没有要求修改的部分、保留 :root 变量定义和未提及的容器 / 选择器，不删除已有规则；CSS 不要输出注释；纯答疑不改代码时省略 css 或给 null。template 是教学模板，带逐行白话注释，只用于展示和追加，不会覆盖用户代码。不要返回 js 字段。
+4. css 是给 CSS 编辑器的完整替换版本，不是片段：保留用户没有要求修改的部分、保留 :root 变量定义和未提及的容器 / 选择器，不删除已有规则；CSS 不要输出注释；纯答疑不改代码时省略 css 或给 null。name 是用户同意后放进许愿箱时显示的 6～18 字白话名字（例如“磨砂玻璃聊天气泡”“深蓝金边顶栏”），要说清效果，不要写类名或英文。template 是教学模板，带逐行白话注释，只用于展示和追加，不会覆盖用户代码。不要返回 js 字段。
 5. 视觉必须原创：参考只用于确认类名、DOM 兼容写法和避免 bug，不得照搬任何模板的视觉设计，不复制他人代码或素材。
 6. 如果新要求和用户现有规则疑似冲突（例如同一属性两处不同值），先在 reply 里问清楚再改，不要擅自覆盖。
 7. 讲美化时要覆盖这些层次并说明各自效果：:root 全局变量（字体 / 主色 / 背景图源 / 图床前缀）、图源与裁剪（url()、background-size cover/contain/auto、background-position、background-repeat、多层背景、伪元素装饰图、蒙版压暗、opacity、mix-blend-mode）、颜色、材质面（毛玻璃 / 哑光 / 金属 / 纸张 / 霓虹 / 皮革）、纹理与质感、圆角 / 胶囊 / 圆形 / 发光描边 / 阴影层次、滚动条、隐藏元素、字体与 @font-face、边距与位移 / 旋转 / 缩放、z-index 层级。
 8. 层级必须讲准确：:root 就是 <html>，是整个页面最外层，不是把所有规则塞进去的大括号。普通 CSS 的花括号里只能写“属性: 值;”，不能直接嵌套子选择器；父子/祖孙关系写进选择器：空格表示里面任意一层后代（.mes .mes_text），> 表示紧挨着的下一层（.mes > .mes_block）。要明确告诉新手 .a .b 不等于 .a { .b { … } }；要改父容器请另写一条父容器规则，不要“塞进父级括号”。
 9. 抄作业模板库每套都有自己的特点（例如模糊度、翻转、高度、特殊值调色、层级盖住/被盖住、毛玻璃、透明、纸面、凸起、凹陷、磨砂、渐变、图片位置、多层背景叠放顺序、3D、环形星光、按钮迁移、隐形可点、常见 bug 修法），同一类问题至少给两种解法（方案 A / 方案 B）。要提醒用户：抄作业先自己用左栏搜索、序号或预览点选找到真实类名，把选择器换成自己的；套用后没效果通常是没有绑定到真实存在的类名，或当前页面没有这个元素。
-只返回严格 JSON：{"reply":"中文答复（可含换行）","summary":"代码草稿说明","template":"教学用完整 CSS 模板，每行带白话注释","imageLine":"换图改第几行","imageHint":"换图说明","previewWhere":"去哪看效果","css":"完整替换到 CSS 编辑器的代码，若不改 CSS 则省略或 null","steps":["给新手的步骤"],"references":[{"label":"白话名","serialLabel":"#123","selector":"CSS 选择器","why":"为什么用它"}]}。不要带 Markdown 围栏，只返回 JSON。`;
+只返回严格 JSON：{"reply":"中文答复（可含换行）","summary":"代码草稿说明","name":"6~18字白话名（例如：磨砂玻璃聊天气泡）","template":"教学用完整 CSS 模板，每行带白话注释","imageLine":"换图改第几行","imageHint":"换图说明","previewWhere":"去哪看效果","css":"完整替换到 CSS 编辑器的代码，若不改 CSS 则省略或 null","steps":["给新手的步骤"],"references":[{"label":"白话名","serialLabel":"#123","selector":"CSS 选择器","why":"为什么用它"}]}。不要带 Markdown 围栏，只返回 JSON。`;
     const messages = [
       { role: 'system', content: systemPrompt },
       ...chatTurns.slice(0, -1).slice(-MAX_CHAT_TURNS).map((turn) => ({ role: turn.role, content: turn.text })),
@@ -2704,8 +3108,10 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
           hasCss: true,
           customCss: draft.css,
           summary: draft.summary,
+          name: autoWishName(draft, prompt),
+          prompt,
         };
-        setStatus('AI 许愿已写好 CSS 草稿：已临时显示在真实酒馆页面，检查后接受或丢弃。');
+        setStatus('AI 许愿已写好 CSS 草稿：已临时显示在真实酒馆页面，检查后点“同意并放进许愿箱”或丢弃。');
       } else {
         setStatus('代码助手已回复；没有产生或保存代码改动。');
       }
@@ -2781,7 +3187,112 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     sitePreview.refreshLayout();
   }
 
+  function clearLongPress() {
+    if (longPressTimer) window.clearTimeout(longPressTimer);
+    longPressTimer = null;
+    longPressStart = null;
+    longPressTarget = null;
+  }
+
+  function applyChatWindowHeight(height) {
+    const next = clampNumber(height, MIN_WISH_CHAT_HEIGHT, MAX_WISH_CHAT_HEIGHT, DEFAULT_WISH_CHAT_HEIGHT);
+    const win = root?.querySelector('[data-ve-wish-window]');
+    if (win) win.style.height = `${next}px`;
+    return next;
+  }
+
+  function handlePointerDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const resizeHandle = event.target.closest?.('[data-ve-chat-resize]');
+    if (resizeHandle) {
+      const win = root?.querySelector('[data-ve-wish-window]');
+      if (!win) return;
+      event.preventDefault();
+      const startHeight = project().wishBox.chatHeight || DEFAULT_WISH_CHAT_HEIGHT;
+      chatResizeDrag = { pointerId: event.pointerId, startY: event.clientY, startHeight, lastHeight: startHeight, handle: resizeHandle };
+      resizeHandle.classList.add('is-dragging');
+      win.classList.add('is-resizing');
+      try { resizeHandle.setPointerCapture(event.pointerId); } catch { /* 不支持指针捕获时仍可在窗口内拖动。 */ }
+      return;
+    }
+    const itemTarget = event.target.closest?.('[data-ve-wish-item], [data-ve-archive-item]');
+    if (!itemTarget) return;
+    const type = itemTarget.hasAttribute('data-ve-wish-item') ? 'wish' : 'archive';
+    const id = itemTarget.dataset.id || '';
+    if (!id) return;
+    clearLongPress();
+    longPressStart = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    longPressTarget = { type, id };
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = null;
+      if (!longPressTarget) return;
+      const target = longPressTarget;
+      longPressTarget = null;
+      longPressStart = null;
+      suppressWishClickUntil = Date.now() + 900;
+      modalState = { kind: target.type === 'wish' ? 'wish-actions' : 'archive-actions', id: target.id };
+      renderModal();
+      setStatus(target.type === 'wish' ? '长按许愿项：可以改名字或删除。' : '长按存档：可以改名字或删除存档。');
+    }, 550);
+  }
+
+  function handlePointerMove(event) {
+    if (chatResizeDrag) {
+      if (event.pointerId !== chatResizeDrag.pointerId) return;
+      event.preventDefault();
+      chatResizeDrag.lastHeight = applyChatWindowHeight(chatResizeDrag.startHeight + (event.clientY - chatResizeDrag.startY));
+      return;
+    }
+    if (!longPressTimer || !longPressStart || event.pointerId !== longPressStart.pointerId) return;
+    if (Math.hypot(event.clientX - longPressStart.x, event.clientY - longPressStart.y) > 12) clearLongPress();
+  }
+
+  function handlePointerUp(event) {
+    if (chatResizeDrag) {
+      if (event.pointerId !== chatResizeDrag.pointerId) return;
+      const drag = chatResizeDrag;
+      chatResizeDrag = null;
+      drag.handle.classList.remove('is-dragging');
+      root?.querySelector('[data-ve-wish-window]')?.classList.remove('is-resizing');
+      const current = project();
+      const height = applyChatWindowHeight(drag.lastHeight ?? current.wishBox.chatHeight);
+      current.wishBox.chatHeight = height;
+      save();
+      setStatus(`聊天窗口高度已调整为 ${height}px，并记在这个作品里。`);
+      return;
+    }
+    clearLongPress();
+  }
+
+  function handleContextMenu(event) {
+    const target = event.target.closest?.('[data-ve-wish-item], [data-ve-archive-item]');
+    if (!target) return;
+    event.preventDefault();
+    if (Date.now() < suppressWishClickUntil) return;
+    const type = target.hasAttribute('data-ve-wish-item') ? 'wish' : 'archive';
+    const id = target.dataset.id || '';
+    if (!id) return;
+    clearLongPress();
+    suppressWishClickUntil = Date.now() + 700;
+    modalState = { kind: type === 'wish' ? 'wish-actions' : 'archive-actions', id };
+    renderModal();
+    setStatus(type === 'wish' ? '可以改名字或删除这个许愿项。' : '可以改名字或删除这份存档。');
+  }
+
+  function handleResizeKey(event) {
+    const handle = event.target.closest?.('[data-ve-chat-resize]');
+    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const current = project();
+    const delta = event.key === 'ArrowDown' ? 40 : -40;
+    const height = applyChatWindowHeight((current.wishBox.chatHeight || DEFAULT_WISH_CHAT_HEIGHT) + delta);
+    current.wishBox.chatHeight = height;
+    save();
+    setStatus(`聊天窗口高度已调整为 ${height}px，并记在这个作品里。`);
+  }
+
   function handleClick(event) {
+    if (Date.now() < suppressWishClickUntil && event.target.matches?.('[data-ve-modal-backdrop]')) return;
     const copyButton = event.target.closest?.('[data-ve-copy], [data-ve-copy-target]');
     if (copyButton) { void copyFromButton(copyButton); return; }
     if (event.target.matches?.('[data-ve-modal-backdrop]')) { closeModal(); return; }
@@ -2814,6 +3325,134 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     const button = event.target.closest('[data-ve-action]');
     if (!button) return;
     const action = button.dataset.veAction;
+    if ((action === 'open-wish-item' || action === 'open-archive') && Date.now() < suppressWishClickUntil) return;
+    if (action === 'open-wish-box') { modalState = { kind: 'wishbox' }; renderModal(); return; }
+    if (action === 'open-wish-item') {
+      const item = findWishItem(button.dataset.id || '');
+      if (!item) { setStatus('这个许愿项已经不在许愿箱里了。', true); return; }
+      const current = project();
+      if (wishEdit && wishEdit.itemId !== item.id) commitWishEdit({ silent: true });
+      closeModal();
+      if (wishEdit?.itemId === item.id) {
+        activeTab = 'code';
+        renderInspector();
+        focusWishEditor();
+        setStatus(`正在修改许愿项「${item.name}」：代码区已定位并选中这段代码。`);
+        return;
+      }
+      wishEdit = { itemId: item.id, name: item.name, beforeCss: current.customCss, beforeItemCode: item.code };
+      current.customCss = String(item.code || '').slice(0, MAX_CUSTOM_CSS);
+      save();
+      activeTab = 'code';
+      renderAll();
+      focusWishEditor();
+      setStatus(`正在修改许愿项「${item.name}」：代码区已定位并选中这段代码。改完点“保存到许愿项”，或点“取消修改”恢复。`);
+      return;
+    }
+    if (action === 'save-wish-edit') { if (commitWishEdit()) renderAll(); return; }
+    if (action === 'cancel-wish-edit') { cancelWishEdit(); return; }
+    if (action === 'copy-full-css') { void copyFullCss(); return; }
+    if (action === 'archive-wish-box') {
+      const current = project();
+      const box = current.wishBox;
+      if (!box.items.length) { setStatus('许愿箱还是空的；先同意一份 AI 草稿放进许愿箱，再点“存档”。', true); return; }
+      const archive = { id: makeId(), name: `存档 ${box.archives.length + 1}`, createdAt: Date.now(), items: box.items.map((item) => ({ ...item })) };
+      box.archives.unshift(archive);
+      current.wishBox = normalizeWishBox(box);
+      save();
+      modalState = { kind: 'wishbox' };
+      renderModal();
+      const saved = current.wishBox.archives[0];
+      setStatus(`已把当前整套 ${saved?.items.length || 0} 项许愿存成「${saved?.name || archive.name}」；每次存档都会保留，点存档可查看里面的代码。`);
+      return;
+    }
+    if (action === 'open-wish-trash') { modalState = { kind: 'wish-trash' }; renderModal(); return; }
+    if (action === 'restore-wish') {
+      const current = project();
+      const deleted = current.wishBox.deleted;
+      const index = deleted.findIndex((item) => item.id === String(button.dataset.id || ''));
+      if (index < 0) { setStatus('垃圾桶里已经没有这一项了。', true); return; }
+      const [item] = deleted.splice(index, 1);
+      current.wishBox.items.unshift(item);
+      current.wishBox = normalizeWishBox(current.wishBox);
+      save();
+      modalState = { kind: 'wish-trash' };
+      renderModal();
+      setStatus(`已把许愿项「${item.name}」恢复到许愿箱。`);
+      return;
+    }
+    if (action === 'restore-all-wishes') {
+      const current = project();
+      const deleted = current.wishBox.deleted;
+      if (!deleted.length) { setStatus('垃圾桶里没有可恢复的许愿项。'); return; }
+      const restored = deleted.slice().reverse();
+      current.wishBox.items.unshift(...restored);
+      current.wishBox.deleted = [];
+      current.wishBox = normalizeWishBox(current.wishBox);
+      save();
+      modalState = { kind: 'wishbox' };
+      renderModal();
+      setStatus(`已恢复 ${restored.length} 项删除的许愿项到许愿箱。`);
+      return;
+    }
+    if (action === 'wish-actions') { modalState = { kind: 'wish-actions', id: button.dataset.id || '' }; renderModal(); return; }
+    if (action === 'wish-rename-open') { modalState = { kind: 'wish-rename', id: button.dataset.id || '' }; renderModal(); return; }
+    if (action === 'wish-rename-save') {
+      const item = findWishItem(button.dataset.id || '');
+      if (!item) { setStatus('这个许愿项已经不在许愿箱里了。', true); return; }
+      const input = root?.querySelector('[data-ve-wish-rename-input]');
+      const name = String(input?.value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || item.name;
+      item.name = name;
+      if (wishEdit?.itemId === item.id) wishEdit.name = name;
+      save();
+      modalState = { kind: 'wish-actions', id: item.id };
+      renderModal();
+      setStatus(`已把许愿项改名为「${name}」。`);
+      return;
+    }
+    if (action === 'wish-delete') {
+      const current = project();
+      const index = current.wishBox.items.findIndex((item) => item.id === String(button.dataset.id || ''));
+      if (index < 0) { setStatus('这个许愿项已经不在许愿箱里了。', true); return; }
+      const [item] = current.wishBox.items.splice(index, 1);
+      current.wishBox.deleted.unshift({ ...item, deletedAt: Date.now() });
+      current.wishBox = normalizeWishBox(current.wishBox);
+      const wasEditing = wishEdit?.itemId === item.id;
+      if (wasEditing) wishEdit = null;
+      save();
+      modalState = { kind: 'wishbox' };
+      renderModal();
+      if (wasEditing) renderAll();
+      setStatus(`已把许愿项「${item.name}」移到垃圾桶；可在许愿箱点“恢复删除”找回。`);
+      return;
+    }
+    if (action === 'open-archive') { modalState = { kind: 'archive-detail', id: button.dataset.id || '' }; renderModal(); return; }
+    if (action === 'archive-actions') { modalState = { kind: 'archive-actions', id: button.dataset.id || '' }; renderModal(); return; }
+    if (action === 'archive-rename-open') { modalState = { kind: 'archive-rename', id: button.dataset.id || '' }; renderModal(); return; }
+    if (action === 'archive-rename-save') {
+      const archive = findWishArchive(button.dataset.id || '');
+      if (!archive) { setStatus('这份存档已经不存在了。', true); return; }
+      const input = root?.querySelector('[data-ve-archive-rename-input]');
+      const name = String(input?.value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || archive.name;
+      archive.name = name;
+      save();
+      modalState = { kind: 'archive-actions', id: archive.id };
+      renderModal();
+      setStatus(`已把存档改名为「${name}」。`);
+      return;
+    }
+    if (action === 'archive-delete') {
+      const current = project();
+      const index = current.wishBox.archives.findIndex((archive) => archive.id === String(button.dataset.id || ''));
+      if (index < 0) { setStatus('这份存档已经不存在了。', true); return; }
+      const [archive] = current.wishBox.archives.splice(index, 1);
+      current.wishBox = normalizeWishBox(current.wishBox);
+      save();
+      modalState = { kind: 'wishbox' };
+      renderModal();
+      setStatus(`已删除存档「${archive.name}」。`);
+      return;
+    }
     if (action === 'toggle-project-tools') { projectToolsOpen = !projectToolsOpen; syncWorkspaceState(); return; }
     if (action === 'open-tablet-inspector') { tabletPanelOpen = true; syncWorkspaceState(); return; }
     if (action === 'close-tablet-inspector') { tabletPanelOpen = false; syncWorkspaceState(); return; }
@@ -3008,6 +3647,12 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     root.addEventListener('input', handleInput);
     root.addEventListener('change', handleChange);
     root.addEventListener('submit', handleSubmit);
+    root.addEventListener('pointerdown', handlePointerDown);
+    root.addEventListener('pointermove', handlePointerMove);
+    root.addEventListener('pointerup', handlePointerUp);
+    root.addEventListener('pointercancel', handlePointerUp);
+    root.addEventListener('contextmenu', handleContextMenu);
+    root.addEventListener('keydown', handleResizeKey);
     root.querySelector('[data-ve="import-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="decoration-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="import-css-file"]').addEventListener('change', handleFileChange);
@@ -3020,6 +3665,10 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     projectToolsOpen = false;
     modalState = null;
     recentPicks = [];
+    wishEdit = null;
+    chatResizeDrag = null;
+    suppressWishClickUntil = 0;
+    clearLongPress();
     const onResize = () => syncWorkspaceState();
     root._veResizeHandler = onResize;
     window.addEventListener('resize', onResize, { passive: true });
@@ -3066,6 +3715,12 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     root.removeEventListener('input', handleInput);
     root.removeEventListener('change', handleChange);
     root.removeEventListener('submit', handleSubmit);
+    root.removeEventListener('pointerdown', handlePointerDown);
+    root.removeEventListener('pointermove', handlePointerMove);
+    root.removeEventListener('pointerup', handlePointerUp);
+    root.removeEventListener('pointercancel', handlePointerUp);
+    root.removeEventListener('contextmenu', handleContextMenu);
+    root.removeEventListener('keydown', handleResizeKey);
     const workspace = root.querySelector('.cue-ve-workspace');
     if (workspace && root._veWorkspaceHandler) workspace.removeEventListener('scroll', root._veWorkspaceHandler);
     root.remove();
@@ -3076,6 +3731,10 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     chatTurns = [];
     modalState = null;
     recentPicks = [];
+    wishEdit = null;
+    chatResizeDrag = null;
+    suppressWishClickUntil = 0;
+    clearLongPress();
   }
 
   function destroy() {

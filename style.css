@@ -1142,9 +1142,6 @@
 .cue-ve-proposal .cue-ve-button { flex: 1 1 8rem; min-height: 35px; font-size: 0.7rem; }
 
 .cue-ve-assistant { display: flex; flex-direction: column; gap: 0.6rem; min-height: 100%; }
-.cue-ve-assistant-intro { padding: 0.6rem; background: #f1f6fc; border: 1px solid #d7e5f4; border-radius: 8px; }
-.cue-ve-assistant-intro strong { color: #345679; font-size: 0.82rem; }
-.cue-ve-assistant-intro p { margin: 0.25rem 0 0; color: #566679; font-size: 0.71rem; }
 .cue-ve-api-settings { padding: 0.55rem; border: 1px solid var(--ve-line); border-radius: 8px; }
 .cue-ve-api-settings summary { color: #415a75; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 .cue-ve-api-settings p { margin: 0.4rem 0 0; color: var(--ve-muted); font-size: 0.67rem; line-height: 1.45; }
@@ -1449,7 +1446,6 @@
 .cue-ve-inspector.is-wish { display: flex; flex-direction: column; overflow: hidden; }
 .cue-ve-wish { flex: 1 1 auto; min-height: 0; gap: 0.5rem; }
 .cue-ve-wish-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 0.5rem; min-height: 0; overflow: auto; padding-right: 0.15rem; overscroll-behavior: contain; }
-.cue-ve-wish .cue-ve-assistant-intro { flex: none; background: linear-gradient(135deg, #eef5fd 0%, #f7f1ff 100%); border-color: #cfdcf1; }
 .cue-ve-wish .cue-ve-api-settings, .cue-ve-wish .cue-ve-code-draft { flex: none; margin-top: 0; }
 .cue-ve-ai-context summary { color: #304d70; font-weight: 700; cursor: pointer; }
 .cue-ve-wish .cue-ve-chat-log { flex: 1 1 auto; min-height: 150px; max-height: none; }
@@ -1461,16 +1457,13 @@
 .cue-ve-wish-examples button:hover, .cue-ve-wish-examples button:focus-visible { background: #eaf3fd; border-color: #6f9dcc; }
 .cue-ve-wish-form { flex: none; padding: 0.55rem 0 0; background: transparent; border-top: 1px solid var(--ve-line); }
 .cue-ve-wish-form textarea { min-height: 82px; }
-.cue-ve-wish-form button { justify-self: stretch; width: 100%; min-height: 46px; font-size: 0.86rem; font-weight: 800; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-inspector.is-wish { display: flex; flex-direction: column; overflow: hidden; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish { gap: 0.45rem; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish .cue-ve-chat-log { min-height: 0; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish-form { padding: 0.5rem 0 calc(0.55rem + env(safe-area-inset-bottom)); }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish-form textarea { min-height: 76px; font-size: 16px; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish-examples button { min-height: 40px; }
-.cue-ve-app[data-workbench="mobile"] .cue-ve-wish .cue-ve-assistant-intro p { display: none; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish-empty p { display: none; }
-.cue-ve-app[data-workbench="mobile"] .cue-ve-wish .cue-ve-assistant-intro strong { font-size: 0.8rem; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-wish .cue-ve-code-warning { font-size: 0.66rem; }
 @media (prefers-reduced-motion: reduce) {
   .cue-ve-wish-examples button { transition: none; }
@@ -1536,8 +1529,8 @@
 .cue-ve-link-button { padding: 0; color: #2f62a0; background: transparent; border: 0; font: inherit; font-size: inherit; text-decoration: underline; cursor: pointer; }
 .cue-ve-link-button:hover { color: #1f4a7c; }
 .cue-ve-guide-open { width: 100%; min-height: 40px; }
-.cue-ve-baby-actions, .cue-ve-assistant-links { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
-.cue-ve-baby-actions .cue-ve-button, .cue-ve-assistant-links .cue-ve-button { min-height: 38px; }
+.cue-ve-baby-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
+.cue-ve-baby-actions .cue-ve-button { min-height: 38px; }
 .cue-ve-local-teach-hint { padding: 0.4rem 0.5rem; color: #4a3c1a; background: #fdf5df; border: 1px solid #ecd9a4; border-radius: 8px; font-size: 0.72rem; line-height: 1.5; }
 .cue-ve-code-tip { margin: 0; color: #4d5d70; font-size: 0.72rem; line-height: 1.55; }
 .cue-ve-recent-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.45rem 0.5rem; background: #f5f9fe; border: 1px solid #cfe0f2; border-radius: 10px; }
@@ -1748,3 +1741,86 @@
 .cue-ve-target-ask-button { align-self: stretch; min-width: 48px; padding: 0.3rem 0.5rem; color: #123a5e; background: #e8f2ff; border: 1px solid #7ba7d4; border-radius: 7px; font: inherit; font-size: 0.7rem; font-weight: 700; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
 .cue-ve-target-ask-button:hover, .cue-ve-target-ask-button:focus-visible { background: #d5e8ff; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-target-ask-button { min-width: 54px; min-height: 44px; }
+
+/* 0.4.0-local.21：大聊天窗口、右下角拖拽调高、许愿箱/聊天双按钮、许愿箱与存档、固定署名 */
+.cue-ve-wish-window { position: relative; display: flex; flex: 0 0 auto; flex-direction: column; min-height: 180px; max-height: 900px; overflow: hidden; background: #f7f8fa; border: 1px solid #d7dfea; border-radius: 10px; }
+.cue-ve-wish-window.is-resizing { border-color: #6f9dcc; box-shadow: 0 0 0 2px rgba(63, 111, 165, 0.18); }
+.cue-ve-wish-window .cue-ve-chat-log { flex: 1 1 auto; min-height: 0; max-height: none; padding: 0.55rem 0.55rem 2.45rem; overflow: auto; background: transparent; border: 0; border-radius: 0; }
+.cue-ve-chat-resize { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 54px; height: 44px; padding: 0; color: #1d4773; background: linear-gradient(180deg, #ffffff, #e7f0fb); border: 1px solid #9dbde0; border-radius: 10px; box-shadow: 0 2px 7px rgba(15, 35, 60, 0.16); font: inherit; line-height: 1; cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cue-ve-chat-resize span { font-size: 1.05rem; font-weight: 800; }
+.cue-ve-chat-resize small { color: #44617f; font-size: 0.53rem; font-weight: 700; white-space: nowrap; }
+.cue-ve-chat-resize:hover, .cue-ve-chat-resize:focus-visible { background: linear-gradient(180deg, #ffffff, #d8e9fc); border-color: #6f9dcc; }
+.cue-ve-chat-resize.is-dragging { background: #d5e8ff; border-color: #4f82b8; }
+.cue-ve-chat-turn.is-notice { align-self: stretch; max-width: 100%; background: #f1f8f2; border-color: #cfe4d6; }
+.cue-ve-chat-turn.is-notice b { color: #1f5a42; }
+
+.cue-ve-wish-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; align-items: stretch; }
+.cue-ve-wish-form .cue-ve-wish-actions button { justify-self: stretch; width: 100%; min-height: 48px; padding: 0.4rem 0.5rem; font-size: 0.88rem; font-weight: 800; }
+.cue-ve-wish-count { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4rem; padding: 0 0.3rem; margin-left: 0.2rem; color: #1f4a7c; background: #e3effc; border-radius: 999px; font-size: 0.72rem; line-height: 1; vertical-align: middle; }
+.cue-ve-wish-form-hint { display: block; color: #5c6e83; font-size: 0.67rem; line-height: 1.5; }
+
+.cue-ve-wish-edit-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.55rem; padding: 0.6rem 0.65rem; color: #173b60; background: #eaf4ff; border: 1px solid #9fc3e6; border-left: 4px solid #2f6aa6; border-radius: 10px; }
+.cue-ve-wish-edit-banner > div:first-child { display: grid; gap: 0.15rem; min-width: 0; }
+.cue-ve-wish-edit-banner strong { font-size: 0.8rem; }
+.cue-ve-wish-edit-banner p { margin: 0; color: #385a7c; font-size: 0.71rem; line-height: 1.5; }
+.cue-ve-wish-edit-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.cue-ve-wish-edit-actions .cue-ve-button { min-height: 38px; }
+
+.cue-ve-author-signature { display: grid; gap: 0.35rem; padding: 0.6rem; background: #f4f8fd; border: 1px solid #cfdff1; border-radius: 10px; }
+.cue-ve-author-signature strong { color: #234a75; font-size: 0.78rem; }
+.cue-ve-author-signature code, .cue-ve-app .cue-ve-author-signature code { display: block; padding: 0.4rem 0.45rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 7px !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.72rem !important; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.cue-ve-author-signature .cue-ve-button { justify-self: start; min-height: 36px; }
+
+.cue-ve-wishbox-modal { width: min(880px, calc(100vw - 2rem)); }
+.cue-ve-wishbox-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; }
+.cue-ve-wishbox-toolbar .cue-ve-button { width: 100%; min-height: 42px; font-size: 0.74rem; line-height: 1.35; }
+.cue-ve-wishbox-note { padding: 0.5rem 0.6rem; color: #465a71; background: #f7f9fc; border: 1px solid #dce5ef; border-radius: 8px; font-size: 0.74rem; line-height: 1.55; }
+.cue-ve-wishbox-list { display: grid; gap: 0.45rem; }
+.cue-ve-wish-item { display: flex; align-items: stretch; justify-content: space-between; gap: 0.6rem; width: 100%; padding: 0.6rem 0.65rem; text-align: left; color: #1f2c3d; background: #ffffff; border: 1px solid #cddcee; border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 35, 60, 0.05); font: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cue-ve-wish-item:hover, .cue-ve-wish-item:focus-visible { background: #f1f7ff; border-color: #8eb8e4; }
+.cue-ve-wish-item-main { display: grid; flex: 1 1 55%; gap: 0.18rem; min-width: 0; }
+.cue-ve-wish-item-main strong { color: #1b3a5b; font-size: 0.82rem; line-height: 1.4; overflow-wrap: anywhere; }
+.cue-ve-wish-item-main small { color: #5c6e83; font-size: 0.68rem; line-height: 1.45; overflow-wrap: anywhere; }
+.cue-ve-wish-item-meta { display: grid; flex: 1 1 45%; gap: 0.18rem; justify-items: end; min-width: 0; text-align: right; }
+.cue-ve-wish-item-meta code, .cue-ve-app .cue-ve-wish-item-meta code { max-width: 100%; padding: 0.15rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.66rem !important; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
+.cue-ve-wish-item-meta small { color: #6a7b90; font-size: 0.62rem; }
+.cue-ve-wishbox-archives { display: grid; gap: 0.4rem; padding-top: 0.55rem; border-top: 1px solid #e3e9f1; }
+.cue-ve-wishbox-archives h3 { margin: 0; color: #24354a; font-size: 0.84rem; }
+.cue-ve-wishbox-archives > p { margin: 0; color: #5c6e83; font-size: 0.7rem; line-height: 1.5; }
+.cue-ve-archive-list { display: grid; gap: 0.4rem; }
+.cue-ve-archive-item { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; width: 100%; padding: 0.55rem 0.6rem; text-align: left; color: #1f2c3d; background: #f8fbff; border: 1px solid #c9d9ec; border-radius: 10px; font: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cue-ve-archive-item:hover, .cue-ve-archive-item:focus-visible { background: #eaf4ff; border-color: #8eb8e4; }
+.cue-ve-archive-main { display: grid; gap: 0.15rem; min-width: 0; }
+.cue-ve-archive-main strong { color: #1b3a5b; font-size: 0.8rem; }
+.cue-ve-archive-main small { color: #5c6e83; font-size: 0.66rem; }
+.cue-ve-archive-names { flex: 1 1 50%; min-width: 0; color: #4c5f75; font-size: 0.68rem; line-height: 1.45; text-align: right; overflow-wrap: anywhere; }
+.cue-ve-trash-list { display: grid; gap: 0.5rem; }
+.cue-ve-trash-item { display: grid; gap: 0.35rem; padding: 0.55rem 0.6rem; background: #ffffff; border: 1px solid #e0d4d4; border-radius: 10px; }
+.cue-ve-trash-item > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; }
+.cue-ve-trash-item strong { color: #3a2a2a; font-size: 0.8rem; }
+.cue-ve-trash-item small { color: #6d5c5c; font-size: 0.66rem; }
+.cue-ve-trash-item p { margin: 0; color: #5c6e83; font-size: 0.68rem; overflow-wrap: anywhere; }
+.cue-ve-archive-detail-item { display: grid; gap: 0.4rem; padding: 0.55rem 0.6rem; background: #fbfcfe; border: 1px solid #dbe4ef; border-radius: 10px; }
+.cue-ve-archive-detail-item header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; }
+.cue-ve-archive-detail-item h3 { margin: 0; color: #1b3a5b; font-size: 0.82rem; }
+.cue-ve-archive-detail-item small { color: #6a7b90; font-size: 0.66rem; }
+.cue-ve-archive-detail-item p { margin: 0; color: #4a5b70; font-size: 0.7rem; }
+.cue-ve-wish-item-code, .cue-ve-draft-code { padding: 0.4rem 0.45rem; background: #f7f9fc; border: 1px solid #dce5ef; border-radius: 8px; }
+.cue-ve-wish-item-code > summary, .cue-ve-draft-code > summary { color: #2b4460; font-size: 0.72rem; font-weight: 700; cursor: pointer; }
+.cue-ve-wish-item-code .cue-ve-code-block, .cue-ve-draft-code .cue-ve-code-block, .cue-ve-archive-detail-item .cue-ve-code-block { max-height: 260px; margin-top: 0.35rem; }
+.cue-ve-wish-rename-modal, .cue-ve-archive-rename-modal { width: min(520px, calc(100vw - 2rem)); }
+
+@media (max-width: 760px) {
+  .cue-ve-wish-window .cue-ve-chat-log { padding: 0.5rem 0.5rem 2.55rem; }
+  .cue-ve-chat-resize { width: 60px; height: 48px; }
+  .cue-ve-wish-form .cue-ve-wish-actions button { min-height: 50px; }
+  .cue-ve-wish-edit-banner { flex-direction: column; align-items: stretch; }
+  .cue-ve-wish-edit-actions .cue-ve-button { flex: 1 1 8rem; min-height: 42px; }
+  .cue-ve-wishbox-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cue-ve-wishbox-toolbar [data-ve-action="archive-wish-box"] { grid-column: 1 / -1; }
+  .cue-ve-wish-item, .cue-ve-archive-item { flex-direction: column; }
+  .cue-ve-wish-item-meta { justify-items: start; text-align: left; }
+  .cue-ve-archive-names { text-align: left; }
+  .cue-ve-author-signature .cue-ve-button { justify-self: stretch; min-height: 42px; }
+  .cue-ve-wish-rename-modal, .cue-ve-archive-rename-modal { width: 100vw; }
+}

@@ -18,7 +18,7 @@ const projectFormat = read('agent-skill/sillytavern-visual-styling/references/pr
 const makeProject = read('agent-skill/sillytavern-visual-styling/scripts/make_project.py');
 
 test('local.19 整套示例放在模板库第一位，并包含真实酒馆整站选择器', () => {
-  assert.equal(manifest.version, '0.4.0-local.20');
+  assert.equal(manifest.version, '0.4.0-local.21');
   assert.equal(NEWBIE_TEMPLATES[0].id, 'full-site-demo');
   assert.equal(NEWBIE_TEMPLATE_COUNT, NEWBIE_TEMPLATES.length);
   assert.ok(NEWBIE_TEMPLATE_COUNT >= 15, `模板数应至少 15，实际 ${NEWBIE_TEMPLATE_COUNT}`);
@@ -100,14 +100,14 @@ test('教程、模板、说明与 README/REVIEW 同步为纯 CSS，并写清整�
   assert.doesNotMatch(guide, /CSS \/ JS|JavaScript 交互|运行 JS|导入 JS/);
   assert.match(guide, /整套示例/);
   assert.match(guide, /材质/);
-  assert.match(readme, /0\.4\.0-local\.20/);
+  assert.match(readme, /0\.4\.0-local\.21/);
   assert.match(readme, /整套示例/);
   assert.match(readme, /6 种材质|六种材质|6 个材质/);
   assert.match(readme, /CSS 代码/);
   assert.doesNotMatch(readme, /CSS \/ JS|JavaScript 预览|运行 JS|导入 JS/);
   assert.doesNotMatch(readme, /\/workspace/);
   assert.doesNotMatch(readme, /Tavo/);
-  assert.match(review, /0\.4\.0-local\.20/);
+  assert.match(review, /0\.4\.0-local\.21/);
   assert.doesNotMatch(review, /\/workspace/);
   assert.doesNotMatch(review, /Tavo/);
   assert.match(editor, /整套示例：墨金玻璃酒馆/);

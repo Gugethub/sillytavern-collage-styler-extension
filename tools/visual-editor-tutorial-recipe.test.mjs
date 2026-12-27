@@ -279,8 +279,9 @@ test('AI wish chat teaches beginners with steps and reference selectors, and ans
   assert.match(editor, /class="cue-ve-chat-refs"/);
   assert.match(editor, /class="cue-ve-ref-info" data-ve-action="open-target-info"/);
   assert.match(editor, /class="cue-ve-local-teach-hint"/);
-  assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="ai"/);
-  assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不用 AI 也能看）<\/button>/);
+  assert.doesNotMatch(editor, /cue-ve-assistant-intro/);
+  assert.doesNotMatch(editor, /不用 AI 也能看/);
+  assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="composition">新手教程<\/button>/);
   assert.match(editor, /const linkedReferences = \(draft\.references \|\| \[\]\)\.map\(\(ref\) => \{/);
   assert.match(editor, /const target = findTargetBySelectorOrLabel\(ref\.selector\);/);
   assert.match(editor, /chatTurns\.push\(\{ role: 'assistant', text: draft\.reply, steps: draft\.steps \|\| \[\], references: linkedReferences, template: draft\.template \|\| ''/);
