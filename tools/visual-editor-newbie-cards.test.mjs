@@ -270,6 +270,8 @@ test('local.18 prefix words translate correctly and wordBreakdown explains each 
   assert.equal(translateSelector('.is-hidden').text, '处于隐藏状态');
   assert.equal(translateSelector('.without-icon').text, '没有图标');
   assert.equal(translateSelector('.noBlur').text, '去掉模糊');
+  assert.equal(wordBreakdown('.without-avatar')[0].guessed, true, 'an unlisted generated prefix combination is only a guess');
+  assert.equal(translateSelector('.without-avatar').guess, true, 'generated prefix translations must be marked as guesses');
   const rows = wordBreakdown('.no-blur');
   assert.equal(rows[0].word, 'no-blur');
   assert.equal(rows[0].meaning, '去掉模糊');
@@ -299,6 +301,31 @@ test('generic newbie cards are built per selector and include plain scope notes'
   assert.ok(mesText.what.includes('.mes'));
   assert.ok(mesText.what.includes('生效范围：'));
   assert.ok(mesText.scopeNote && mesText.scopeNote.includes('父级'));
+});
+
+test('generic cards classify the selected element rather than its chat ancestor', () => {
+  const generic = (selector) => genericCardForTarget({ selector, label: selector, source: 'official-source', sourceFiles: ['public/index.html'] });
+  assert.equal(generic('#chat .mes_text').category, 'bubble');
+  assert.equal(generic('#Backgrounds').category, 'panel');
+  assert.equal(generic('#chat').category, 'panel');
+  assert.equal(generic('#bg1').category, 'background');
+  assert.match(newbieCardForSelector('.mes').scopeNote, /匹配的这一层/);
+  assert.doesNotMatch(newbieCardForSelector('#preloader').scopeNote, /写在这里的是页面默认值/);
+});
+
+test('root and opacity guidance explains inheritance and whole-element opacity', () => {
+  const rootInfo = guide.describeTarget({ selector: ':root', label: '根元素', group: '页面', source: 'curated' });
+  assert.match(rootInfo.hierarchy.text, /继承/);
+  assert.match(rootInfo.hierarchy.text, /不只允许变量/);
+  const imageExample = guide.guideChapter('images').examples.find((item) => item.title.includes('透明度与混合模式'));
+  assert.match(imageExample.note, /整个元素及其子内容/);
+  assert.match(imageExample.code, /子元素一起变淡/);
+  const simpleFix = guide.describeTarget({ selector: '.mes_text', label: '消息正文', source: 'curated' }).bugFixes.find((item) => item.title === '影响到了别的区域');
+  assert.match(simpleFix.code, /\.你的父级面板 \.mes_text/);
+  assert.doesNotMatch(simpleFix.code, /#chat \.mes_text/);
+  const complexFix = guide.describeTarget({ selector: '#chat .mes_text', label: '聊天正文', source: 'curated' }).bugFixes.find((item) => item.title === '影响到了别的区域');
+  assert.doesNotMatch(complexFix.code, /#chat #chat/);
+  assert.match(complexFix.fix, /不要机械地再套一层父级/);
 });
 
 test('describeTarget returns per-selector word breakdown, hierarchy, where to write and bug fixes', () => {

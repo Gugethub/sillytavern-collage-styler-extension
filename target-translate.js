@@ -1404,6 +1404,7 @@ function translateTokens(words) {
   const unknown = [];
   const parts = [];
   const seen = new Set();
+  let inferred = false;
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index];
     const next = words[index + 1];
@@ -1412,6 +1413,7 @@ function translateTokens(words) {
       const nextMapped = WORD_ROOTS[next] || WORD_ROOTS[next.toLowerCase()];
       const combo = PREFIX_COMBOS[comboKey] || (nextMapped ? `${PREFIX_JOIN[word] || '不'}${nextMapped}` : '');
       if (combo) {
+        if (!PREFIX_COMBOS[comboKey]) inferred = true;
         if (!seen.has(combo)) { parts.push(combo); seen.add(combo); }
         if (!nextMapped) unknown.push(next);
         index += 1;
@@ -1428,7 +1430,7 @@ function translateTokens(words) {
       parts.push(`「${word}」`);
     }
   }
-  return { parts, unknown };
+  return { parts, unknown, inferred };
 }
 
 // 把单个选择器翻译成白话；返回 {text, guess, unknown, tokens, override}
@@ -1450,12 +1452,14 @@ export function translateSelector(selector) {
   let mainText = '';
   let unknown = [];
   let override = false;
+  let inferred = false;
   if (PHRASE_OVERRIDES[phraseKey]) {
     mainText = PHRASE_OVERRIDES[phraseKey];
   } else {
     const translated = translateTokens(lastWords);
     mainText = translated.parts.join('');
     unknown = translated.unknown;
+    inferred ||= translated.inferred;
   }
   if (!mainText) mainText = '未命名区域';
   const prefixWords = [];
@@ -1467,6 +1471,7 @@ export function translateSelector(selector) {
     if (phrase) { prefixWords.push(phrase); continue; }
     const translated = translateTokens(words);
     unknown.push(...translated.unknown);
+    inferred ||= translated.inferred;
     if (translated.parts.length) prefixWords.push(translated.parts.join(''));
   }
   let text = mainText;
@@ -1483,7 +1488,7 @@ export function translateSelector(selector) {
     text = `${text}（${pseudo[1].toLowerCase() === 'before' ? '前面的装饰伪元素' : '后面的装饰伪元素'}）`;
   }
   if (unknown.length) text = `${text}〔不认识：${[...new Set(unknown)].slice(0, 3).join('、')}〕`;
-  return { text: text.slice(0, 110), guess: !override && (complex || unknown.length > 0), unknown: [...new Set(unknown)], tokens: splitSelectorWords(raw), override };
+  return { text: text.slice(0, 110), guess: !override && (complex || unknown.length > 0 || inferred), unknown: [...new Set(unknown)], tokens: splitSelectorWords(raw), override };
 }
 
 export function pageLocationForFiles(sourceFiles) {
@@ -1523,7 +1528,7 @@ export function wordBreakdown(selector) {
         word: `${word}-${next}`,
         meaning: meaning || `「${word}」+「${next}」`,
         literal: `${word} = ${PREFIX_LITERAL[word] || mapped || '不认识'}，${next} = ${nextMapped || '不认识'}`,
-        guessed: !nextMapped,
+        guessed: !PREFIX_COMBOS[comboKey],
       });
       index += 1;
       continue;

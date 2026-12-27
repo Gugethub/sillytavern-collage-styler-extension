@@ -645,8 +645,8 @@ export const GUIDE_CHAPTERS = [
       },
       {
         title: '图片透明度与混合模式',
-        note: '换图改第 3 行 url；opacity 让整张图变淡，mix-blend-mode 让图和底色叠色（multiply 压暗、screen 提亮）。',
-        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-size: cover; /* 铺满 */\n  background-position: center; /* 居中 */\n  opacity: 0.65; /* 整张背景图 65% 不透明 */\n  mix-blend-mode: screen; /* 和底色叠色：screen 提亮，multiply 压暗 */\n}',
+        note: '换图改第 3 行 url；opacity 会让整个元素及其子内容一起变淡，不只影响背景图。要单独调图，请使用不含文字和按钮的独立背景层。mix-blend-mode 与背后的内容混合（multiply 压暗、screen 提亮）。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-size: cover; /* 铺满 */\n  background-position: center; /* 居中 */\n  opacity: 0.65; /* 整个背景层及其子元素一起变淡 */\n  mix-blend-mode: screen; /* 和背后的内容混合：screen 提亮，multiply 压暗 */\n}',
       },
     ],
     refs: ['#bg1', 'body', '.mes_text', '.avatar img', '.avatar'],
@@ -738,7 +738,7 @@ export const GUIDE_CHAPTERS = [
   {
     id: 'cascade',
     title: '8 · 为什么改了不生效：优先级与 !important',
-    summary: '同一条规则被别的规则盖住，是新手最常遇到的坑。CSS 按“谁更具体、谁写得更晚、谁带 !important”决定赢家。',
+    summary: '同一条规则被别的规则盖住，是新手最常遇到的坑。CSS 先看来源和 !important，再比较选择器权重、继承和书写顺序；页面里没有匹配到元素或属性值不适用时，优先级再高也没用。',
     terms: [
       { term: '优先级', official: 'specificity', plain: '#id 比 .class 强，.class 比标签名（如 div）强；.mes .mes_text 比单独 .mes_text 强。', code: '.mes .mes_text  /* 比 .mes_text 更强 */' },
       { term: '先后顺序', official: '层叠顺序', plain: '一样具体时，写在后面的赢。工作台里“规则覆盖顺序”数字越大越靠后。', code: '/* 后写的覆盖先写的 */' },
@@ -748,7 +748,7 @@ export const GUIDE_CHAPTERS = [
     ],
     steps: [
       '先确认选择器真的命中：在真实预览里点一下那个元素，看面板显示的类名是否和你的选择器一致。',
-      '再看是不是被更具体的选择器盖住：在「辅助工具 → 规则整合与潜在覆盖」里看提示。',
+      '再确认元素处于对应状态，属性名和值没有写错；如果都正确，检查是否被更具体的选择器、宿主默认样式、内联样式或主题规则盖住，可在「辅助工具 → 规则整合与潜在覆盖」里看提示。',
       '还不行再加“必要时强制优先”（!important），一次只加一条。',
       '浏览器开发者工具里能看某条样式被哪一行划掉，但工作台里点选 + 预览已经能解决大多数情况。',
     ],
@@ -938,7 +938,7 @@ function selectorHierarchy(selector, source) {
   const specificity = Math.min(999, ids * 100 + classes * 10 + bareElements + (pseudo ? 1 : 0));
   let textOut;
   if (hasRoot) {
-    textOut = ':root 是页面最顶层的变量层，优先级最低（约 0,1,0）。它只适合放 --变量（例如 --font-main: "Noto Serif SC", serif;），具体元素用 var(--变量) 去取；直接把 color / background 写在 :root 上，不会改到具体元素。';
+    textOut = `:root 代表根元素，常用来定义 --变量，其他元素可用 var() 引用；它不只允许变量。直接写 color 时，未另设颜色的后代可能继承；background 也可影响根画布。当前选择器估算权重约 ${specificity}，实际还要比较来源、!important、层叠顺序和其他规则。`;
   } else if (pseudo) {
     textOut = `带伪元素 ${pseudo}，优先级按前面的主体再加一层伪元素（约 ${specificity}）。伪元素是“画在元素里面的装饰层”，改它的颜色/图片只影响装饰本身，改元素本身的大小和位置要写回主体。`;
   } else if (ids) {
@@ -949,7 +949,7 @@ function selectorHierarchy(selector, source) {
     textOut = `元素选择器，优先级最低（约 ${specificity}）。很容易被 class / #id 规则盖过，只建议在 body / html 这种全局层用。`;
   }
   let important = '一般不需要 !important；只有你的规则被更具体的选择器或宿主内联样式压住时，才临时加。';
-  if (hasRoot) important = ':root 里只放 --变量，不需要 !important。';
+  if (hasRoot) important = ':root 里的声明也参与层叠，通常先检查选择器、继承和规则顺序，确有覆盖冲突时再考虑 !important。';
   else if (source === 'official-source') important = '官方候选可能被宿主默认样式或主题覆盖：先在预览里试，不生效再写得更具体或加 !important。';
   return { specificity, text: textOut, important, pseudoElement: pseudo, hasRoot, hasId: ids > 0 };
 }
@@ -971,14 +971,16 @@ function selectorWriteWhere(target, card, hierarchy) {
 }
 function selectorBugFixes(target) {
   const s = target.selector;
+  const single = !s.includes(',') && !/(^|[\s>+~])(:root|html|body)\b/.test(s) && !s.trim().startsWith('#');
+  const narrowed = single ? `.你的父级面板 ${s}` : s;
   return [
     { title: '字看不清 / 对比度太低', symptom: '背景变亮或变透明后，文字糊在背景里。', fix: '给文字一个明确的颜色，必要时加一点文字阴影；不要只调背景。', code: `${s} {\n  color: #ffffff; /* 深底用浅字；浅底改成 #222222 */\n  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); /* 让字从背景里跳出来 */\n}` },
     { title: '被别的东西盖住 / 盖住了按钮', symptom: '改了 z-index 或加了背景层后，按钮点不到、内容看不见。', fix: '先确认是不是自己把层级写太高；装饰层不要抢点击，用 pointer-events: none；内容层才用 z-index。', code: `/* 装饰层：只负责好看，不挡点击 */\n${s}::before {\n  pointer-events: none; /* 鼠标/手指能点穿到下面 */\n  z-index: 0;\n}\n\n/* 内容层：放在装饰层上面 */\n${s} {\n  position: relative;\n  z-index: 1;\n}` },
     { title: '手机上溢出 / 横向滚动', symptom: '桌面看着正常，手机右边多出一条横向滚动条。', fix: '不要写死 width；改成 max-width: 100% + box-sizing: border-box，长文字允许换行。', code: `@media (max-width: 768px) {\n  ${s} {\n    max-width: 100%; /* 不超过屏幕 */\n    box-sizing: border-box; /* 内边距算进宽度里 */\n    overflow-wrap: anywhere; /* 长链接/长单词也换行 */\n  }\n}` },
     { title: '按钮点不到 / 点不动', symptom: '按钮还在，但手指或鼠标点下去没反应。', fix: '检查是不是写了 pointer-events: none、opacity: 0 或 display: none；隐藏按钮前先想清楚还要不要点。', code: `${s} {\n  pointer-events: auto; /* 恢复可点击 */\n  opacity: 1; /* 不要透明到看不见 */\n  visibility: visible;\n}` },
-    { title: '影响到了别的区域', symptom: '只想改这一个地方，结果别的按钮/面板也一起变了。', fix: '把选择器写具体：带上父级 id 或 class，缩小范围；改之前先点“在预览里高亮”看看一共命中几处。', code: `/* 范围太宽：${s} 会命中所有同名元素 */\n/* 缩小范围：在它前面加上所在面板的父级 */\n#chat ${s} {\n  /* 只改聊天区里的那一份 */\n}` },
+    { title: '影响到了别的区域', symptom: '只想改这一个地方，结果别的按钮/面板也一起变了。', fix: single ? '把选择器写具体：带上它外面那一层的 id 或 class，缩小范围；改之前先点“在预览里高亮”看看一共命中几处。' : '这个选择器已经带 #编号、全局层或有多个部分，不要机械地再套一层父级；先看预览高亮命中了哪些位置，再针对具体那一处写选择器。', code: single ? `/* 范围可能太宽：${s} 会命中所有同名元素 */\n/* 把 .你的父级面板 换成它外面那一层的真实 class 或 #id */\n${narrowed} {\n  /* 只改这个面板里的那一份 */\n}` : `/* 先确认哪些命中位置要改，再只保留对应的那一部分 */\n${s} {\n  /* 原来的规则 */\n}` },
     { title: '夜间 / 日间某一模式失效', symptom: '一个主题好看，切到另一个主题后文字看不见或底色没变。', fix: '不要依赖主题自带的变量去猜颜色；给你改的区域写明确的 color 和 background，并在预览里分别切换主题检查。', code: `${s} {\n  background: #15151c !important; /* 明确底色，不跟主题变量跑 */\n  color: #f2eee6 !important; /* 明确字色 */\n}` },
-    { title: '改了没反应', symptom: '代码写进去了，预览一点变化都没有。', fix: '先点“在预览里高亮”：没找到说明当前页面没有这个元素（可能需要先打开某个面板）；找到了但没变化，说明被更具体的选择器压住，写具体一点或加 !important。', code: `/* 先确认选择器写对，再用更高优先级覆盖 */\n${s} {\n  background: #15151c !important;\n}` },
+    { title: '改了没反应', symptom: '代码写进去了，预览一点变化都没有。', fix: '先点“在预览里高亮”：没找到说明当前页面没有这个元素（可能需要先打开某个面板）。找到了但没变化，先检查属性名和值、元素是否处于对应状态，以及属性是否适用于这个元素；确认是被更具体的选择器、内联样式或主题规则覆盖后，再写具体一点或加 !important。', code: `/* 确认属性适用、元素已匹配后，再试更高优先级 */\n${s} {\n  background-color: #15151c !important;\n}` },
     { title: '图片不显示 / 换设备失效', symptom: '预览里图出来了，发给别人或换手机就没了。', fix: '不要用 blob: 或电脑本地路径；用能公开访问的 https 直链，或在扩展里导入本地图源（导出时会内嵌成 data:image）。', code: `${s} {\n  background-image: url("https://你的图床直链.jpg"); /* 必须是 https 直链 */\n  background-size: cover;\n  background-position: center;\n}` },
   ];
 }

@@ -282,10 +282,10 @@ const CATEGORY_PITFALLS = {
 const DEFAULT_PITFALLS = ['颜色对比度太低会看不清字。', '写死宽度会在手机上溢出，尽量用 max-width: 100%。', '用 display: none 隐藏按钮会导致点不到，先考虑改颜色或透明度。', '图片地址用 blob: 或本地路径，换设备会失效。'];
 // 每个类别补一句“哪些属性能写在这里、哪些要写到父级”，避免新手把整条消息的气泡写到正文文字上。
 const SCOPE_NOTES = {
-  page: '写在这里的是页面默认值（字体、默认字色、整页底色）；聊天背景图要改 #bg1，弹窗和面板要单独写。',
-  background: '背景图层只管底图/底色；页面文字颜色和字体要写到 body，聊天区半透明遮罩要写到 #sheld 或 #chat。',
-  bubble: '这条规则只影响当前选择器本身：改整条消息的底色、头像、按钮要写到父级 .mes 或 .mes_block；改正文文字颜色/字号只写 .mes_text。',
-  text: '字号、颜色、行高、字体只影响文字；背景色、圆角、投影要写到外层气泡或父容器。',
+  page: '先确认当前选中的是页面还是独立的全屏层；它们可以分别设置底色和文字，聊天背景图通常在 #bg1。',
+  background: '这里通常是底图或背景层；要改聊天容器的半透明底，可另看 #sheld 或 #chat，具体效果先在预览确认。',
+  bubble: '规则作用在匹配的这一层：.mes 是消息外层，.mes_block 是内容区，.mes_text 是正文。正文的父级 .mes 或 .mes_block 可用于消息外层或内容区底色；正文样式可试 .mes_text。头像和按钮要分别检查对应子元素。',
+  text: '字号、颜色和行高用于文字，部分属性可能被子元素自己的规则覆盖；背景、圆角和投影会画在匹配元素的盒子上，不会自动变成整条消息的外框。',
   avatar: '圆头像、描边、发光、object-fit 要写到 .avatar img；头像外框的位置、大小、外框底色写到 .avatar 容器。',
   topbar: '顶栏背景和高度写到 #top-bar；单个图标的颜色写到 .drawer-icon 或对应图标，抽屉面板内容写到 .drawer-content。',
   panel: '面板底色、边框、圆角写在这里；面板里面的卡片、按钮、输入框要分别写到子元素。',
@@ -299,14 +299,17 @@ const SCOPE_NOTES = {
   control: '通用控件类会一次命中很多输入框/按钮；先确认影响范围，再改颜色和圆角。',
 };
 function categoryForSelector(selector) {
-  const text = String(selector || '').toLowerCase();
+  // 组合选择器里优先按最后被选中的元素分类，不能把祖先 #chat 当成背景。
+  const full = String(selector || '').toLowerCase().trim();
+  const text = full.split(/\s+|[>+~,]/).filter(Boolean).pop() || full;
   if (/scrollbar/.test(text)) return 'scrollbar';
   if (/avatar|zoomed_avatar|character_select/.test(text)) return 'avatar';
-  if (/bg1|background|bg_example|welcomePanel|#sheld|#chat\b/.test(text)) return 'background';
+  if (/^#(?:backgrounds|sheld|chat)(?:$|[.:[#])/.test(text)) return 'panel';
+  if (/mes_text|message|\.mes\b|swipe|typing/.test(text)) return 'bubble';
+  if (/bg1|background|bg_example/.test(text)) return 'background';
   if (/top-bar|top-settings|topbar|drawer|toolbar|#options|select_chat/.test(text)) return 'topbar';
-  if (/mes_text|message|chat|\.mes\b|swipe|typing/.test(text)) return 'bubble';
   if (/send|textarea|input|text_pole|select2|checkbox|neo-range|slider/.test(text)) return 'input';
-  if (/popup|modal|dialog|#WorldInfo|world_popup|#Backgrounds|#extensions_settings|#user-settings|#right-nav-panel|#left-nav-panel/.test(text)) return 'popup';
+  if (/popup|modal|dialog|#worldinfo|world_popup|#extensions_settings|#user-settings|#right-nav-panel|#left-nav-panel/.test(text)) return 'popup';
   if (/qr--/.test(text)) return 'qr';
   if (/mobile/.test(text)) return 'mobile';
   if (/img|image|photo|thumbnail|gallery|media|video|audio|file/.test(text)) return 'media';
