@@ -8,6 +8,7 @@ import {
   normalizeThemeVars, themeVarPreset, themeVarsCss, describeTarget, searchTargets, localTeachReply, copyTextToClipboard, sanitizeVarName,
 } from './beauty-guide.js';
 import { NEWBIE_TEMPLATES, NEWBIE_TEMPLATE_COUNT, templateById, appendTemplateToCss } from './newbie-templates.js';
+import { PLUGIN_TUTORIALS, pluginTutorialById, pluginTypeLabel, detectPluginType, normalizePlugin, normalizePluginConfig, normalizePlugins, normalizeSharedMemory, normalizeChatTurns, validatePluginInput, pluginExportDescriptor, localPluginTeachReply, MAX_PLUGINS, MAX_PLUGIN_CODE, MAX_PLUGIN_CHAT_TURNS, MAX_SHARED_MEMORY, PLUGIN_TUTORIAL_CHAPTER_ID } from './plugin-system.js';
 
 const PROJECT_VERSION = 6;
 const MAX_COMPONENTS = TARGETS.length;
@@ -25,6 +26,7 @@ const MAX_WISH_TOTAL = 240000;
 const DEFAULT_WISH_CHAT_HEIGHT = 420;
 const MIN_WISH_CHAT_HEIGHT = 180;
 const MAX_WISH_CHAT_HEIGHT = 900;
+const MAX_SHARED_MEMORY_ITEM = 180;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const SHADOWS = {
   none: 'none',
@@ -406,6 +408,10 @@ function ensureProject(settings) {
       customCss: '',
       themeVars: [],
       wishBox: normalizeWishBox(),
+      plugins: [],
+      wishChat: [],
+      pluginChat: [],
+      sharedMemory: [],
     };
   }
   const project = settings.visualProject;
@@ -418,6 +424,10 @@ function ensureProject(settings) {
   delete project.customJs;
   project.themeVars = normalizeThemeVars(project.themeVars);
   project.wishBox = normalizeWishBox(project.wishBox);
+  project.plugins = normalizePlugins(project.plugins);
+  project.wishChat = normalizeChatTurns(project.wishChat, MAX_CHAT_TURNS);
+  project.pluginChat = normalizeChatTurns(project.pluginChat, MAX_PLUGIN_CHAT_TURNS);
+  project.sharedMemory = normalizeSharedMemory(project.sharedMemory);
   if (!Array.isArray(project.components)) project.components = defaultComponents();
   project.components = project.components.slice(0, MAX_COMPONENTS).filter((item) => item && typeof item === 'object'
     && (TARGET_BY_ID.has(String(item.targetId || '')) || safeSelector(item.selectorOverride))).map((item, index) => {
@@ -564,7 +574,20 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   let isRequesting = false;
   let pendingSuggestion = null;
   let pendingCodeDraft = null;
+  let stageMode = 'real';
+  let tempStageCss = '';
+  let tempStageMeta = { name: '', summary: '', prompt: '', source: '' };
+  let tempStagePanelOpen = true;
   let chatTurns = [];
+  let pluginChatTurns = [];
+  let pluginStatuses = new Map();
+  let pendingPluginDraft = null;
+  let previewPlugin = null;
+  let pluginEditing = null;
+  let pluginPageNotice = '';
+  let pluginTutorialOpen = '';
+  let pluginRequestController = null;
+  let isPluginRequesting = false;
   let aiTargetContext = null;
   let isDestroyed = false;
   let mobileView = 'canvas';
@@ -631,7 +654,13 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   sitePreview = createSitePreview({
     getRoot: () => root,
     getTargets: () => TARGETS,
-    getCss: () => fullCss({ usePending: true }),
+    getCss: () => previewCss(),
+    getPlugins: () => getRuntimePlugins(),
+    onPluginStatus: (status) => {
+      if (!status?.id) return;
+      pluginStatuses.set(status.id, status);
+      updatePluginStatusUI();
+    },
     getDevice: () => project().device,
     getLayout: () => workbenchMode(),
     onChooseTarget: (targetId, selection) => {
@@ -684,10 +713,13 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   const MOBILE_VIEW_ORDER = ['components', 'canvas', 'edit'];
-
+  function mobileNavKey() {
+    return mobileView === 'edit' && activeTab === 'plugins' ? 'plugins' : mobileView;
+  }
   function syncMobileNavigation() {
+    const currentKey = mobileNavKey();
     root?.querySelectorAll('[data-ve-mobile-view]').forEach((button) => {
-      const active = button.dataset.veMobileView === mobileView;
+      const active = button.dataset.veMobileView === currentKey;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
@@ -705,7 +737,20 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function navigateMobileView(view, behavior = 'smooth') {
+    if (view === 'plugins') {
+      activeTab = 'plugins';
+      mobileView = 'edit';
+      if (workbenchMode() === 'tablet') tabletPanelOpen = true;
+      renderAll();
+      syncWorkspaceState();
+      if (workbenchMode() !== 'mobile') return;
+      const workspace = root?.querySelector('.cue-ve-workspace');
+      const pageIndex = MOBILE_VIEW_ORDER.indexOf('edit');
+      if (workspace) workspace.scrollTo({ left: pageIndex * workspace.clientWidth, behavior });
+      return;
+    }
     if (!MOBILE_VIEW_ORDER.includes(view)) return;
+    if (view === 'edit' && activeTab === 'plugins') activeTab = 'assistant';
     mobileView = view;
     syncWorkspaceState();
     if (workbenchMode() !== 'mobile') return;
@@ -849,7 +894,14 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function save() {
-    try { saveSettings?.(); } catch (error) { setStatus(`保存失败：${error?.message || error}`, true); }
+    try {
+      const stored = settings().visualProject;
+      if (stored && typeof stored === 'object' && root) {
+        stored.wishChat = normalizeChatTurns(chatTurns, MAX_CHAT_TURNS);
+        stored.pluginChat = normalizeChatTurns(pluginChatTurns, MAX_PLUGIN_CHAT_TURNS);
+      }
+      saveSettings?.();
+    } catch (error) { setStatus(`保存失败：${error?.message || error}`, true); }
   }
 
   function setStatus(message, isError = false) {
@@ -914,13 +966,9 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const label = String(selection?.targetLabel || selection?.nodeLabel || '页面点选元素').replace(/[\r\n*]/g, ' ').slice(0, 60);
     const current = project();
     const block = `/* ${label} */\n${selector} {\n  \n}\n`;
-    if (pendingCodeDraft?.hasCss) {
-      pendingCodeDraft.customCss = `${pendingCodeDraft.customCss}${pendingCodeDraft.customCss ? '\n\n' : ''}${block}`;
-    } else {
-      const existingLine = `${selector} {`;
-      const existingAt = current.customCss.indexOf(existingLine);
-      if (existingAt < 0) current.customCss = `${current.customCss}${current.customCss ? '\n\n' : ''}${block}`.slice(0, MAX_CUSTOM_CSS);
-    }
+    const existingLine = `${selector} {`;
+    const existingAt = current.customCss.indexOf(existingLine);
+    if (existingAt < 0) current.customCss = `${current.customCss}${current.customCss ? '\n\n' : ''}${block}`.slice(0, MAX_CUSTOM_CSS);
     activeTab = 'code';
     recentPicks = [{ selector, label, at: Date.now() }, ...recentPicks.filter((item) => item.selector !== selector)].slice(0, 6);
     save();
@@ -946,17 +994,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   function appendCssCode(code, label) {
     const text = String(code || '').trim();
     if (!text) { setStatus('没有可追加的 CSS 代码。', true); return false; }
-    if (pendingCodeDraft?.hasCss) {
-      const next = `${pendingCodeDraft.customCss || ''}${pendingCodeDraft.customCss ? '\n\n' : ''}${text}`;
-      if (next.length > MAX_CUSTOM_CSS) { setStatus('追加后超出本地作品可保存的 CSS 长度，没有写入；请先导出备份或删掉旧代码。', true); return false; }
-      pendingCodeDraft.customCss = next;
-    } else {
-      const current = project();
-      const next = `${current.customCss || ''}${current.customCss ? '\n\n' : ''}${text}`;
-      if (next.length > MAX_CUSTOM_CSS) { setStatus('追加后超出本地作品可保存的 CSS 长度，没有写入；请先导出备份或删掉旧代码。', true); return false; }
-      current.customCss = next;
-      save();
-    }
+    const current = project();
+    const next = `${current.customCss || ''}${current.customCss ? '\n\n' : ''}${text}`;
+    if (next.length > MAX_CUSTOM_CSS) { setStatus('追加后超出本地作品可保存的 CSS 长度，没有写入；请先导出备份或删掉旧代码。', true); return false; }
+    current.customCss = next;
+    save();
     activeTab = 'code';
     updatePreview();
     renderAll();
@@ -968,16 +1010,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     let result;
     try {
       template = templateById(templateId);
-      const existing = pendingCodeDraft?.hasCss ? (pendingCodeDraft.customCss || '') : (project().customCss || '');
-      result = appendTemplateToCss(existing, templateId);
+      result = appendTemplateToCss(project().customCss || '', templateId);
     } catch (error) { setStatus(error?.message || '没有找到这套模板。', true); return; }
     if (result.css.length > MAX_CUSTOM_CSS) { setStatus('追加这套模板后会超出本地作品可保存的 CSS 长度，没有写入；请先导出备份或删掉旧代码。', true); return; }
-    if (pendingCodeDraft?.hasCss) {
-      pendingCodeDraft.customCss = result.css;
-    } else {
-      project().customCss = result.css;
-      save();
-    }
+    project().customCss = result.css;
+    save();
     activeTab = 'code';
     modalState = null;
     renderModal();
@@ -1010,7 +1047,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     }
-    setStatus(`已把 ${serialLabel || label}（${selector}）带进 AI 许愿；序号只用来指路，不会写进 CSS。`);
+    setStatus(`已把 ${serialLabel || label}（${selector}）带进许愿台；序号只用来指路，不会写进 CSS。`);
   }
 
   function updateRecipePreview(component) {
@@ -1347,23 +1384,23 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       <span class="cue-ve-archive-main"><strong>${escapeHTML(archive.name)}</strong><small>${archive.items.length} 项 · ${escapeHTML(formatWishTime(archive.createdAt))}</small></span>
       <span class="cue-ve-archive-names">${escapeHTML(archive.items.map((item) => item.name).join('、') || '空存档')}</span>
     </button>`).join('');
-    return `<div class="cue-ve-modal cue-ve-wishbox-modal" role="dialog" aria-modal="true" aria-label="许愿箱">
+    return `<div class="cue-ve-modal cue-ve-wishbox-modal" role="dialog" aria-modal="true" aria-label="许愿收藏柜">
       <header class="cue-ve-modal-head">
-        <div><span class="cue-ve-eyebrow">许愿箱 · ${items.length} 项</span><h2>每次许愿的代码都在这里</h2></div>
-        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭许愿箱">关闭</button>
+        <div><span class="cue-ve-eyebrow">许愿收藏柜 · ${items.length} 项</span><h2>每次许愿的代码都在这里</h2></div>
+        <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭许愿收藏柜">关闭</button>
       </header>
       <div class="cue-ve-modal-body">
-        <div class="cue-ve-wishbox-toolbar" role="group" aria-label="许愿箱工具">
+        <div class="cue-ve-wishbox-toolbar" role="group" aria-label="许愿收藏柜工具">
           <button type="button" class="cue-ve-button" data-ve-action="archive-wish-box"${items.length ? '' : ' disabled'}>存档（把整套存下来）</button>
           <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-trash"${box.deleted.length ? '' : ' disabled'}>垃圾桶（${box.deleted.length}）</button>
           <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="restore-all-wishes"${box.deleted.length ? '' : ' disabled'}>恢复删除（${box.deleted.length}）</button>
         </div>
         <p class="cue-ve-wishbox-note">点一项直接进入「CSS 代码」并选中这段代码；<strong>长按一项</strong>会弹出铅笔改名和 ❌ 删除。垃圾桶左侧的「存档」会把当前整套许愿内容存成一份存档；每次存档都会保留，点存档可查看里面的代码，长按存档也能改名或删除。</p>
-        ${items.length ? `<div class="cue-ve-wishbox-list">${itemRows}</div>` : '<p class="cue-ve-empty">许愿箱还是空的。关掉这里，在聊天框里说出想法，点「聊天」生成代码；同意后会自动放进许愿箱，并起一个白话名字。</p>'}
+        ${items.length ? `<div class="cue-ve-wishbox-list">${itemRows}</div>` : '<p class="cue-ve-empty">许愿收藏柜还是空的。关掉这里，在聊天框里说出想法，点「聊天」生成代码；同意后会自动放进许愿收藏柜，并起一个白话名字。</p>'}
         <section class="cue-ve-wishbox-archives">
           <h3>存档（${archives.length} 份）</h3>
           <p>点存档可以查看曾经许愿过的代码；长按存档会出现铅笔改名和 ❌ 删除。</p>
-          ${archiveRows ? `<div class="cue-ve-archive-list">${archiveRows}</div>` : '<p class="cue-ve-empty">还没有存档。许愿箱里有内容时，点上面的「存档」把整套内容存下来。</p>'}
+          ${archiveRows ? `<div class="cue-ve-archive-list">${archiveRows}</div>` : '<p class="cue-ve-empty">还没有存档。许愿收藏柜里有内容时，点上面的「存档」把整套内容存下来。</p>'}
         </section>
         <div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="close-modal">关闭</button></div>
       </div>
@@ -1372,14 +1409,14 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function renderWishActionsModal(itemId) {
     const item = findWishItem(itemId);
-    if (!item) return '<div class="cue-ve-modal" role="dialog" aria-modal="true" aria-label="许愿项操作"><div class="cue-ve-modal-body"><p>这个许愿项已经不在许愿箱里了。</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="close-modal">关闭</button></div></div></div>';
+    if (!item) return '<div class="cue-ve-modal" role="dialog" aria-modal="true" aria-label="许愿项操作"><div class="cue-ve-modal-body"><p>这个许愿项已经不在许愿收藏柜里了。</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="close-modal">关闭</button></div></div></div>';
     return `<div class="cue-ve-modal cue-ve-wish-actions-modal" role="dialog" aria-modal="true" aria-label="许愿项操作">
       <header class="cue-ve-modal-head">
         <div><span class="cue-ve-eyebrow">长按许愿项</span><h2>${escapeHTML(item.name)}</h2></div>
         <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭许愿项操作">关闭</button>
       </header>
       <div class="cue-ve-modal-body">
-        <p class="cue-ve-wishbox-note">长按许愿项会出现这个菜单；点铅笔改名字，点 ❌ 把它移到垃圾桶，之后还能在许愿箱里恢复删除。</p>
+        <p class="cue-ve-wishbox-note">长按许愿项会出现这个菜单；点铅笔改名字，点 ❌ 把它移到垃圾桶，之后还能在许愿收藏柜里恢复删除。</p>
         <details class="cue-ve-wish-item-code"><summary>先看看这项的代码（${item.code.length.toLocaleString()} 字）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(item.code)}</code></pre></details>
         <div class="cue-ve-modal-actions">
           <button type="button" class="cue-ve-button" data-ve-action="wish-rename-open" data-id="${escapeHTML(item.id)}">✏️ 改名字</button>
@@ -1399,7 +1436,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭改名">关闭</button>
       </header>
       <div class="cue-ve-modal-body">
-        <label class="cue-ve-field">新名字（白话一点，方便以后在许愿箱里找到）<input type="text" maxlength="40" data-ve-wish-rename-input value="${escapeHTML(item.name)}" placeholder="例如：磨砂玻璃聊天气泡"></label>
+        <label class="cue-ve-field">新名字（白话一点，方便以后在许愿收藏柜里找到）<input type="text" maxlength="40" data-ve-wish-rename-input value="${escapeHTML(item.name)}" placeholder="例如：磨砂玻璃聊天气泡"></label>
         <div class="cue-ve-modal-actions">
           <button type="button" class="cue-ve-button" data-ve-action="wish-rename-save" data-id="${escapeHTML(item.id)}">保存名字</button>
           <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="wish-actions" data-id="${escapeHTML(item.id)}">返回</button>
@@ -1415,17 +1452,17 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       <p>${escapeHTML(wishCodePreview(item.code))}</p>
       <div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="restore-wish" data-id="${escapeHTML(item.id)}">恢复这一项</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(item.code)}">复制代码</button></div>
     </article>`).join('');
-    return `<div class="cue-ve-modal cue-ve-wish-trash-modal" role="dialog" aria-modal="true" aria-label="许愿箱垃圾桶">
+    return `<div class="cue-ve-modal cue-ve-wish-trash-modal" role="dialog" aria-modal="true" aria-label="许愿收藏柜垃圾桶">
       <header class="cue-ve-modal-head">
         <div><span class="cue-ve-eyebrow">垃圾桶 · ${deleted.length} 项</span><h2>删除的许愿项可以先在这里找回</h2></div>
         <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭垃圾桶">关闭</button>
       </header>
       <div class="cue-ve-modal-body">
-        <p class="cue-ve-wishbox-note">点「恢复这一项」会把它放回许愿箱；也可以点「恢复删除」一次恢复全部。</p>
+        <p class="cue-ve-wishbox-note">点「恢复这一项」会把它放回许愿收藏柜；也可以点「恢复删除」一次恢复全部。</p>
         ${rows ? `<div class="cue-ve-trash-list">${rows}</div>` : '<p class="cue-ve-empty">垃圾桶是空的。</p>'}
         <div class="cue-ve-modal-actions">
           <button type="button" class="cue-ve-button" data-ve-action="restore-all-wishes"${deleted.length ? '' : ' disabled'}>恢复全部删除</button>
-          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-box">返回许愿箱</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-box">返回许愿收藏柜</button>
         </div>
       </div>
     </div>`;
@@ -1433,7 +1470,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function renderArchiveActionsModal(archiveId) {
     const archive = findWishArchive(archiveId);
-    if (!archive) return '<div class="cue-ve-modal" role="dialog" aria-modal="true" aria-label="存档操作"><div class="cue-ve-modal-body"><p>这份存档已经不存在了。</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="open-wish-box">返回许愿箱</button></div></div></div>';
+    if (!archive) return '<div class="cue-ve-modal" role="dialog" aria-modal="true" aria-label="存档操作"><div class="cue-ve-modal-body"><p>这份存档已经不存在了。</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="open-wish-box">返回许愿收藏柜</button></div></div></div>';
     return `<div class="cue-ve-modal cue-ve-archive-actions-modal" role="dialog" aria-modal="true" aria-label="存档操作">
       <header class="cue-ve-modal-head">
         <div><span class="cue-ve-eyebrow">长按存档</span><h2>${escapeHTML(archive.name)}</h2></div>
@@ -1484,13 +1521,13 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         <button type="button" class="cue-ve-icon-button" data-ve-action="close-modal" aria-label="关闭存档内容">关闭</button>
       </header>
       <div class="cue-ve-modal-body">
-        <p class="cue-ve-wishbox-note">这里保留着当时整套许愿箱里的代码，可以逐项复制，也可以复制整套。</p>
+        <p class="cue-ve-wishbox-note">这里保留着当时整套许愿收藏柜里的代码，可以逐项复制，也可以复制整套。</p>
         ${rows || '<p class="cue-ve-empty">这份存档里没有代码。</p>'}
         <textarea hidden readonly data-ve="archive-all-code">${escapeHTML(allCode)}</textarea>
         <div class="cue-ve-modal-actions">
           <button type="button" class="cue-ve-button" data-ve-copy-target="[data-ve='archive-all-code']"${allCode ? '' : ' disabled'}>复制整套存档代码</button>
           <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="archive-actions" data-id="${escapeHTML(archive.id)}">存档操作</button>
-          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-box">返回许愿箱</button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-wish-box">返回许愿收藏柜</button>
         </div>
       </div>
     </div>`;
@@ -1663,10 +1700,22 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function fullCss({ usePending = false, imageSources = null, includeWishes = false } = {}) {
     const current = project();
-    const authoredCss = usePending && pendingCodeDraft?.hasCss ? pendingCodeDraft.customCss : current.customCss;
-    const parts = [generateCss({ usePending, imageSources }), authoredCss];
+    // 真实预览只对应 CSS 代码区：AI 草稿只属于临时展示台，绝不混进真实预览或完整导出。
+    const parts = [generateCss({ usePending, imageSources }), current.customCss];
     if (includeWishes) parts.push(wishBoxCss(current));
     return parts.filter(Boolean).join('\n\n');
+  }
+  function tempPreviewCss() {
+    // 临时展示台是独立样式层：只叠加这一段临时 CSS，不读取 CSS 代码区的 customCss。
+    return [generateCss(), tempStageCss].filter(Boolean).join('\n\n');
+  }
+  function previewCss() {
+    return stageMode === 'temp' ? tempPreviewCss() : fullCss({ usePending: false });
+  }
+  function getRuntimePlugins() {
+    const list = normalizePlugins(project().plugins);
+    if (previewPlugin) list.push(normalizePlugin({ ...previewPlugin, id: previewPlugin.id || 'plugin-preview', enabled: true }, list.length));
+    return list;
   }
 
   function updatePreview() {
@@ -1720,6 +1769,10 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         <main class="cue-ve-center">
           <div class="cue-ve-canvas-toolbar">
             <div class="cue-ve-canvas-title"><strong>真实酒馆整页预览 · 可原生跳转</strong><span data-ve="preview-target-label">预览里就是酒馆本身：点顶栏图标打开角色、世界书、扩展等页面，样式即时生效</span></div>
+            <div class="cue-ve-stage-switch" role="group" aria-label="预览模式">
+              <button type="button" data-ve-stage="real" class="is-active" aria-pressed="true">真实预览</button>
+              <button type="button" data-ve-stage="temp" aria-pressed="false">临时展示台</button>
+            </div>
             <div class="cue-ve-device-switch" role="group" aria-label="编辑布局与预览设备">
               <button type="button" data-ve-device="desktop">桌面</button>
               <button type="button" data-ve-device="tablet">平板</button>
@@ -1744,13 +1797,24 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
             <div class="cue-ve-live-stage" data-ve="live-stage">
               <div class="cue-ve-live-fallback">预览区正在准备同源真实酒馆页面…</div>
             </div>
+            <div class="cue-ve-stage-badge" data-ve="stage-badge" hidden>临时展示台 · 只试这一段，不改真实预览</div>
+            <div class="cue-ve-temp-panel" data-ve="temp-stage" hidden>
+              <header class="cue-ve-temp-head"><div><strong>临时展示台</strong><small data-ve-temp-title>临时试写</small></div><span data-ve-temp-count>0 字</span><button type="button" class="cue-ve-mini-button" data-ve-action="toggle-temp-panel" aria-expanded="true">收起</button></header>
+              <div data-ve-temp-panel-body>
+                <p class="cue-ve-temp-summary" data-ve-temp-summary>只试这一段临时 CSS：不写进 CSS 代码区，也不改真实预览和许愿收藏柜。</p>
+                <textarea data-ve-temp-code rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="把想先试的 CSS 贴在这里，例如：\n#top-bar {\n  outline: 2px dashed #ffb347;\n}"></textarea>
+                <div class="cue-ve-temp-actions"><button type="button" class="cue-ve-button" data-ve-action="accept-temp-stage">放进许愿收藏柜</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="refresh-temp-preview">刷新临时预览</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="clear-temp-stage">清空</button></div>
+                <p class="cue-ve-temp-note">临时展示台不是聊天台；满意后点“放进许愿收藏柜”，再点收藏柜里那一项才会送进 CSS 代码区并切回真实预览。</p>
+              </div>
+            </div>
           </div>
           <div class="cue-ve-bottom-status" data-ve="status" role="status">当前修改保存在本地作品；CSS 只通过本地文件导入或导出，不会自动写入酒馆。</div>
         </main>
         <aside class="cue-ve-panel cue-ve-right">
-          <nav class="cue-ve-tabs" role="tablist" aria-label="AI 许愿、代码编辑与辅助工具">
-            <button type="button" role="tab" data-ve-tab="assistant" class="cue-ve-tab-wish">AI 许愿</button>
+          <nav class="cue-ve-tabs" role="tablist" aria-label="许愿台、CSS 代码、插件与辅助工具">
+            <button type="button" role="tab" data-ve-tab="assistant" class="cue-ve-tab-wish">许愿台</button>
             <button type="button" role="tab" data-ve-tab="code">CSS 代码</button>
+            <button type="button" role="tab" data-ve-tab="plugins">插件</button>
             <button type="button" role="tab" data-ve-tab="properties">配方与属性</button>
             <button type="button" role="tab" data-ve-tab="work">作品资料</button>
             <button type="button" class="cue-ve-tablet-panel-close" data-ve-action="close-tablet-inspector" aria-label="收起编辑面板">收起</button>
@@ -1760,13 +1824,15 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       </div>
       <nav class="cue-ve-mobile-nav" aria-label="全屏美化步骤">
         <button type="button" data-ve-mobile-view="components" aria-pressed="false"><span>选区域</span><small>真实页面位置</small></button>
-        <button type="button" data-ve-mobile-view="canvas" aria-pressed="false"><span>真实预览</span><small>查看酒馆页面</small></button>
-        <button type="button" data-ve-mobile-view="edit" aria-pressed="true"><span>AI 许愿</span><small>说想法 · 代码可改</small></button>
+        <button type="button" data-ve-mobile-view="canvas" aria-pressed="false"><span>真实预览</span><small>真实预览 / 临时展示台</small></button>
+        <button type="button" data-ve-mobile-view="edit" aria-pressed="true"><span>许愿台</span><small>说想法 · 代码可改</small></button>
+        <button type="button" data-ve-mobile-view="plugins" aria-pressed="false"><span>插件</span><small>导入 · 工坊 · 教程</small></button>
       </nav>
       <div class="cue-ve-modal-layer" data-ve="modal" hidden></div>
       <input type="file" accept="application/json,.json" data-ve="import-file" hidden>
       <input type="file" accept="image/png,image/webp,image/jpeg,image/gif,image/avif,.png,.webp,.jpg,.jpeg,.gif,.avif" data-ve="decoration-file" hidden>
       <input type="file" accept="text/css,.css" data-ve="import-css-file" hidden>
+      <input type="file" accept=".js,.mjs,.json,.css,text/javascript,application/json,text/css" data-ve="plugin-file" hidden>
     `;
     return element;
   }
@@ -1933,7 +1999,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const assets = imageAssets();
     const options = assets.map((item) => `<option value="${escapeHTML(item.id)}"${item.id === creator.coverAssetId ? ' selected' : ''}>${escapeHTML(item.name || '未命名图片')}</option>`).join('');
     const cover = imageAssetFor(creator.coverAssetId);
-    inspector.innerHTML = `<div class="cue-ve-work-card"><span class="cue-ve-eyebrow">可分享的作品资料</span><h2>${escapeHTML(current.name || '我的美化作品')}</h2><p>作品名称、介绍和封面由你决定；导出 CSS 和作品包里的 CSS 会保留作者署名，不会覆盖你填写的创作者署名。</p><div class="cue-ve-author-signature"><strong>导出文件第一行署名（逐字固定）</strong><code>${escapeHTML(AUTHOR_BANNER)}</code><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(AUTHOR_BANNER)}">复制这句署名</button></div><label class="cue-ve-field">作品作者署名<input type="text" maxlength="80" data-ve-work="author" value="${escapeHTML(creator.author)}" placeholder="填写这套作品的创作者名"></label><label class="cue-ve-field">作品介绍<textarea rows="4" maxlength="800" data-ve-work="description" placeholder="介绍这套美化的灵感、适用页面或使用方式">${escapeHTML(creator.description)}</textarea></label><label class="cue-ve-field">作品标签<input type="text" maxlength="300" data-ve-work="tags" value="${escapeHTML(creator.tags.join('，'))}" placeholder="例如：夜色，柔和，聊天"></label><label class="cue-ve-field">分享说明<textarea rows="3" maxlength="500" data-ve-work="shareNote" placeholder="可留空，也可写转载说明">${escapeHTML(creator.shareNote)}</textarea></label><label class="cue-ve-field">作品封面（从已导入图源选择）<select data-ve-work="coverAssetId"><option value="">暂不设置封面</option>${options}</select></label>${cover?.src ? `<img class="cue-ve-work-cover" src="${escapeHTML(cover.src)}" alt="作品封面预览">` : ''}<button type="button" class="cue-ve-button" data-ve-action="export-project">导出可分享作品包</button><p class="cue-ve-work-note">作品包包含项目设置、图源素材、生成所需的区域、许愿箱和你的作品资料；不包含 API Key、AI 对话或酒馆私人数据。单独 CSS 通过本地文件导入或导出，插件不会直接写入酒馆。</p></div>`;
+    inspector.innerHTML = `<div class="cue-ve-work-card"><span class="cue-ve-eyebrow">可分享的作品资料</span><h2>${escapeHTML(current.name || '我的美化作品')}</h2><p>作品名称、介绍和封面由你决定；导出 CSS 和作品包里的 CSS 会保留作者署名，不会覆盖你填写的创作者署名。</p><div class="cue-ve-author-signature"><strong>导出文件第一行署名（逐字固定）</strong><code>${escapeHTML(AUTHOR_BANNER)}</code><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(AUTHOR_BANNER)}">复制这句署名</button></div><label class="cue-ve-field">作品作者署名<input type="text" maxlength="80" data-ve-work="author" value="${escapeHTML(creator.author)}" placeholder="填写这套作品的创作者名"></label><label class="cue-ve-field">作品介绍<textarea rows="4" maxlength="800" data-ve-work="description" placeholder="介绍这套美化的灵感、适用页面或使用方式">${escapeHTML(creator.description)}</textarea></label><label class="cue-ve-field">作品标签<input type="text" maxlength="300" data-ve-work="tags" value="${escapeHTML(creator.tags.join('，'))}" placeholder="例如：夜色，柔和，聊天"></label><label class="cue-ve-field">分享说明<textarea rows="3" maxlength="500" data-ve-work="shareNote" placeholder="可留空，也可写转载说明">${escapeHTML(creator.shareNote)}</textarea></label><label class="cue-ve-field">作品封面（从已导入图源选择）<select data-ve-work="coverAssetId"><option value="">暂不设置封面</option>${options}</select></label>${cover?.src ? `<img class="cue-ve-work-cover" src="${escapeHTML(cover.src)}" alt="作品封面预览">` : ''}<button type="button" class="cue-ve-button" data-ve-action="export-project">导出可分享作品包</button><p class="cue-ve-work-note">作品包包含项目设置、图源素材、生成所需的区域、许愿收藏柜和你的作品资料；不包含 API Key、AI 对话或酒馆私人数据。单独 CSS 通过本地文件导入或导出，插件不会直接写入酒馆。</p></div>`;
   }
 
   function renderPropertyInspector() {
@@ -2091,6 +2157,442 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     '用 :root 变量做一个统一的金色主题，字体和背景图都用变量',
     '把顶部栏做成拉丝金属材质，再加一点纹理和边距',
   ];
+  function setTempStageCss(code, meta = {}, { activate = true, keepDraft = false } = {}) {
+    tempStageCss = String(code || '').slice(0, MAX_CUSTOM_CSS);
+    tempStageMeta = {
+      name: String(meta.name || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60),
+      summary: String(meta.summary || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 300),
+      prompt: String(meta.prompt || '').slice(0, 3000),
+      source: ['ai', 'ref', 'chat', 'manual', 'tutorial'].includes(meta.source) ? meta.source : 'manual',
+    };
+    if (!keepDraft && tempStageMeta.source !== 'ai') pendingCodeDraft = null;
+    if (activate) stageMode = 'temp';
+    tempStagePanelOpen = true;
+  }
+  function clearTempStage({ returnToReal = true, silent = false } = {}) {
+    tempStageCss = '';
+    tempStageMeta = { name: '', summary: '', prompt: '', source: '' };
+    pendingCodeDraft = null;
+    if (returnToReal) stageMode = 'real';
+    if (!silent) setStatus('已清空临时展示台；CSS 代码区和真实预览保持原样。');
+  }
+  function syncStageUI() {
+    if (!root) return;
+    root.dataset.stage = stageMode;
+    root.classList.toggle('is-temp-stage', stageMode === 'temp');
+    root.querySelectorAll('[data-ve-stage]').forEach((button) => {
+      const active = button.dataset.veStage === stageMode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    const panel = root.querySelector('[data-ve="temp-stage"]');
+    if (panel) {
+      panel.hidden = stageMode !== 'temp';
+      const body = panel.querySelector('[data-ve-temp-panel-body]');
+      if (body) body.hidden = !tempStagePanelOpen;
+      const toggle = panel.querySelector('[data-ve-action="toggle-temp-panel"]');
+      if (toggle) {
+        toggle.textContent = tempStagePanelOpen ? '收起' : '展开';
+        toggle.setAttribute('aria-expanded', String(tempStagePanelOpen));
+      }
+      const title = panel.querySelector('[data-ve-temp-title]');
+      if (title) title.textContent = tempStageMeta.name || (pendingCodeDraft?.name || '临时展示台');
+      const summary = panel.querySelector('[data-ve-temp-summary]');
+      if (summary) summary.textContent = tempStageMeta.summary || (pendingCodeDraft?.summary || '只试这一段临时 CSS：不写进 CSS 代码区，也不改真实预览和许愿收藏柜。');
+      const count = panel.querySelector('[data-ve-temp-count]');
+      if (count) count.textContent = `${tempStageCss.length.toLocaleString()} 字`;
+      const codeBox = panel.querySelector('[data-ve-temp-code]');
+      if (codeBox && document.activeElement !== codeBox && codeBox.value !== tempStageCss) codeBox.value = tempStageCss;
+    }
+    const badge = root.querySelector('[data-ve="stage-badge"]');
+    if (badge) badge.hidden = stageMode !== 'temp';
+    const stageLabel = root.querySelector('[data-ve="preview-target-label"]');
+    if (stageLabel) {
+      if (stageMode === 'temp') stageLabel.textContent = '临时展示台：只显示这段临时 CSS，不读取 CSS 代码区的手写代码';
+      else if (stageLabel.textContent.startsWith('临时展示台')) stageLabel.textContent = '真实预览：显示 CSS 代码区与配方生成的样式，改 CSS 实时生效。';
+    }
+  }
+  function setStageMode(mode) {
+    stageMode = mode === 'temp' ? 'temp' : 'real';
+    if (stageMode === 'temp') tempStagePanelOpen = true;
+    syncStageUI();
+    updatePreview();
+    if (stageMode === 'temp') setStatus('已切到临时展示台：这里只试临时 CSS，不会改真实预览和许愿收藏柜。');
+    else setStatus('已切回真实预览：这里显示 CSS 代码区与配方生成的样式。');
+  }
+  function acceptTempStage() {
+    const code = String(tempStageCss || pendingCodeDraft?.customCss || '').trim();
+    if (!code) { setStatus('临时展示台里还没有可放进许愿收藏柜的 CSS。', true); return; }
+    const current = project();
+    const savedName = autoWishName({
+      name: tempStageMeta.name || pendingCodeDraft?.name || '',
+      summary: tempStageMeta.summary || pendingCodeDraft?.summary || '',
+    }, tempStageMeta.prompt || pendingCodeDraft?.prompt || '');
+    const item = normalizeWishItem({
+      id: makeId(), name: savedName, code,
+      summary: tempStageMeta.summary || pendingCodeDraft?.summary || '',
+      prompt: tempStageMeta.prompt || pendingCodeDraft?.prompt || '',
+      createdAt: Date.now(),
+    }, 0);
+    const existingIndex = current.wishBox.items.findIndex((wish) => normalizedCssChunk(wish.code) === normalizedCssChunk(code));
+    if (existingIndex >= 0) {
+      const existing = current.wishBox.items.splice(existingIndex, 1)[0];
+      existing.name = item.name;
+      existing.code = code;
+      existing.summary = item.summary;
+      existing.prompt = item.prompt;
+      existing.createdAt = item.createdAt;
+      current.wishBox.items.unshift(existing);
+    } else {
+      current.wishBox.items.unshift(item);
+    }
+    current.wishBox = normalizeWishBox(current.wishBox);
+    pendingCodeDraft = null;
+    wishEdit = null;
+    chatTurns.push({ role: 'assistant', text: `已把临时展示台的样式放进许愿收藏柜「${savedName}」。点许愿收藏柜里这一项，会把这段代码送进 CSS 代码区并切回真实预览。`, notice: true });
+    chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
+    save();
+    renderAll();
+    setStatus(`已放进许愿收藏柜「${savedName}」；真实预览和 CSS 代码区还没有被改动。`);
+  }
+  function sendCodeToTemp(code, label = '', meta = {}) {
+    const text = String(code || '').trim();
+    if (!text) { setStatus('没有可送去临时展示台的 CSS。', true); return; }
+    setTempStageCss(text, {
+      name: meta.name || label || '临时试写',
+      summary: meta.summary || '从许愿台送来的临时样式，满意后点“放进许愿收藏柜”。',
+      prompt: meta.prompt || '',
+      source: meta.source || 'chat',
+    }, { activate: true, keepDraft: meta.source === 'ai' });
+    renderAll();
+    setStatus('已送去临时展示台；这里只临时预览，不会改 CSS 代码区和真实预览。');
+  }
+  function sendRefToTemp(selector, label = '') {
+    const safe = safeSelector(selector);
+    if (!safe) { setStatus('没有拿到可用的类名。', true); return; }
+    const name = String(label || safe).replace(/[\r\n*]/g, ' ').slice(0, 50);
+    const code = `/* 临时展示台 · ${name}（先看位置，再改属性） */\n${safe} {\n  outline: 2px dashed #ffb347 !important;\n  outline-offset: 2px;\n}`;
+    setTempStageCss(code, { name, summary: `许愿台参考类名 ${safe} 的临时试写`, source: 'ref' }, { activate: true });
+    renderAll();
+    setStatus(`已把 ${safe} 的试写规则送到临时展示台；先看橙色描边的位置，再改花括号里的属性。`);
+  }
+  function addSharedMemory(text) {
+    const clean = String(text || '').replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_SHARED_MEMORY_ITEM);
+    if (!clean) return false;
+    const current = project();
+    current.sharedMemory = normalizeSharedMemory([clean, ...(current.sharedMemory || [])]);
+    save();
+    return true;
+  }
+  function rememberFromPrompt(prompt) {
+    const match = String(prompt || '').match(/(?:^|[\s，,。；;])(?:请)?记住[:：]?\s*(.+)$/s);
+    if (!match) return '';
+    const text = match[1].replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_SHARED_MEMORY_ITEM);
+    if (!text) return '';
+    addSharedMemory(text);
+    return text;
+  }
+  function sharedMemoryContext() {
+    const current = project();
+    const component = selectedComponent();
+    const target = component ? TARGET_BY_ID.get(component.targetId) : null;
+    return {
+      sharedMemory: normalizeSharedMemory(current.sharedMemory),
+      project: { name: current.name, device: current.device, plugins: normalizePlugins(current.plugins).map((item) => `${item.name}（${item.type}，${item.enabled ? '启用' : '停用'}）`) },
+      selected: component ? { name: component.name, serialLabel: target?.serialLabel || '', selector: componentSelector(component) } : null,
+      recentPicks: recentPicks.slice(0, 6).map((pick) => ({ label: pick.label, selector: pick.selector })),
+    };
+  }
+  function updatePluginStatusUI() {
+    if (!root) return;
+    root.querySelectorAll('[data-plugin-status-id]').forEach((node) => {
+      const status = pluginStatuses.get(node.dataset.pluginStatusId);
+      if (!status) { node.textContent = '待运行'; node.dataset.state = 'idle'; return; }
+      node.textContent = status.status === 'error' ? `出错：${status.error || '运行失败'}` : status.status === 'running' ? '运行中' : '已停用';
+      node.dataset.state = status.status || 'idle';
+    });
+  }
+  function normalizePluginDraft(draft) {
+    if (!draft || typeof draft !== 'object') return null;
+    const code = String(draft.code || '').slice(0, MAX_PLUGIN_CODE);
+    if (!code.trim()) return null;
+    const type = ['js', 'json', 'css'].includes(draft.type) ? draft.type : detectPluginType('', code);
+    return normalizePlugin({
+      id: 'plugin-preview', name: String(draft.name || '插件草稿').slice(0, 60), type, code,
+      config: draft.config || {}, description: draft.description || draft.summary || '', enabled: true,
+      createdAt: Date.now(),
+    }, 0);
+  }
+  function tryPluginDraft(draft = pendingPluginDraft, message = '') {
+    const normalized = normalizePluginDraft(draft);
+    if (!normalized) { setStatus('这份插件草稿里没有可运行的代码。', true); return null; }
+    previewPlugin = normalized;
+    updatePreview();
+    renderInspector();
+    setStatus(message || `正在试运行「${normalized.name}」：只作用于预览，尚未加入插件列表。`);
+    return normalized;
+  }
+  function acceptPluginDraft(draft = pendingPluginDraft) {
+    const normalized = normalizePluginDraft(draft);
+    if (!normalized) { setStatus('这份插件草稿里没有可保存的代码。', true); return; }
+    const current = project();
+    if (current.plugins.length >= MAX_PLUGINS) { setStatus(`一个作品最多保存 ${MAX_PLUGINS} 个插件；请先删除不用的插件。`, true); return; }
+    const existing = current.plugins.find((item) => item.name === normalized.name);
+    const saved = normalizePlugin({ ...normalized, id: existing?.id || makeId(), createdAt: Date.now() }, current.plugins.length);
+    if (existing) Object.assign(existing, saved);
+    else current.plugins.unshift(saved);
+    current.plugins = normalizePlugins(current.plugins);
+    pendingPluginDraft = null;
+    previewPlugin = null;
+    save();
+    updatePreview();
+    renderAll();
+    setStatus(`插件「${saved.name}」已加入插件列表并保存到作品；它仍只在预览里临时生效。`);
+  }
+  function discardPluginDraft() {
+    pendingPluginDraft = null;
+    previewPlugin = null;
+    updatePreview();
+    renderAll();
+    setStatus('已丢弃插件草稿；已保存的插件列表保持不变。');
+  }
+  function addPluginFromTutorial(tutorialId, { tryOnly = false } = {}) {
+    const tutorial = pluginTutorialById(tutorialId);
+    if (!tutorial) { setStatus('没有找到这篇插件教程。', true); return; }
+    const draft = { name: tutorial.name, type: tutorial.type, code: tutorial.code, config: {}, description: tutorial.summary, summary: tutorial.summary };
+    pendingPluginDraft = draft;
+    if (tryOnly) {
+      tryPluginDraft(draft, `正在试运行教程示例「${tutorial.name}」；满意后点“同意并加入插件列表”。`);
+    } else {
+      acceptPluginDraft(draft);
+    }
+  }
+  function pluginChatLabel(turn) {
+    if (turn.notice) return '工作台';
+    if (turn.role === 'user') return '你的问题';
+    return turn.local ? '插件工坊（未连接 AI）' : '插件工坊';
+  }
+  function renderPluginEditor() {
+    const editor = pluginEditing;
+    return `<section class="cue-ve-plugin-editor" data-ve="plugin-editor">
+      <h3>${editor.id ? '编辑插件' : '新建插件'}</h3>
+      <label class="cue-ve-field">插件名字<input type="text" maxlength="60" data-ve-plugin-editor="name" value="${escapeHTML(editor.name || '')}" placeholder="例如：菜单按钮挪到右侧"></label>
+      <label class="cue-ve-field">插件类型<select data-ve-plugin-editor="type">${['js', 'json', 'css'].map((type) => `<option value="${type}"${editor.type === type ? ' selected' : ''}>${escapeHTML(pluginTypeLabel(type))}（.${type}）</option>`).join('')}</select></label>
+      <label class="cue-ve-field">一句话说明<input type="text" maxlength="240" data-ve-plugin-editor="description" value="${escapeHTML(editor.description || '')}" placeholder="这个插件做什么"></label>
+      <label class="cue-ve-field">插件代码<textarea rows="12" spellcheck="false" data-ve-plugin-editor="code" placeholder="JS 插件用 api.move / api.addStyle / api.tip；CSS 插件直接写选择器；JSON 插件写 actions。">${escapeHTML(editor.code || '')}</textarea></label>
+      <label class="cue-ve-field">配置 JSON（可选）<textarea rows="3" spellcheck="false" data-ve-plugin-editor="config" placeholder='例如 {"accent":"#ffb347"}'>${escapeHTML(editor.config || '{}')}</textarea></label>
+      <div class="cue-ve-plugin-editor-actions"><button type="button" class="cue-ve-button" data-ve-action="save-plugin-editor">保存插件</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="try-plugin-editor">试运行</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="cancel-plugin-editor">取消</button></div>
+    </section>`;
+  }
+  function renderPluginDraftPanel() {
+    if (!pendingPluginDraft) return '';
+    const draft = pendingPluginDraft;
+    return `<section class="cue-ve-plugin-draft" data-ve="plugin-draft">
+      <h3>插件工坊草稿：${escapeHTML(draft.name || '未命名插件')} · 尚未加入插件列表</h3>
+      <p>${escapeHTML(draft.summary || draft.description || '先试运行看看效果，满意后加入插件列表。')}</p>
+      <pre class="cue-ve-code-block"><code>${escapeHTML(draft.code || '')}</code></pre>
+      <div><button type="button" class="cue-ve-button" data-ve-action="try-plugin-draft">试运行这个插件</button><button type="button" class="cue-ve-button" data-ve-action="accept-plugin-draft">同意并加入插件列表</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-plugin-draft">丢弃</button></div>
+    </section>`;
+  }
+  function renderPluginWorkshop() {
+    const api = settings().visualEditorApi;
+    const configured = !!(String(api.endpoint || '').trim() && String(api.model || '').trim());
+    const memory = normalizeSharedMemory(project().sharedMemory);
+    const turns = pluginChatTurns.length
+      ? pluginChatTurns.map((turn) => {
+        const code = turn.pluginDraft?.code || turn.code || '';
+        return `<div class="cue-ve-chat-turn is-${turn.role}${turn.notice ? ' is-notice' : ''}"><b>${escapeHTML(pluginChatLabel(turn))}</b><p>${escapeHTML(turn.text)}</p>${turn.steps?.length ? `<ol class="cue-ve-chat-steps">${turn.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join('')}</ol>` : ''}${code ? `<pre class="cue-ve-code-block"><code>${escapeHTML(code)}</code></pre><div class="cue-ve-chat-code-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(code)}">复制插件代码</button></div>` : ''}</div>`;
+      }).join('')
+      : '<div class="cue-ve-wish-empty"><strong>插件工坊：说说你想让页面怎么动</strong><p>例如“把菜单按钮挪到右边”“做个反色插件”“给按钮加悬浮提示”。插件工坊的聊天记录与许愿台分开保存，但两边共享下面的记忆。</p></div>';
+    return `<section class="cue-ve-plugin-workshop" aria-label="插件工坊">
+      <h3>插件工坊 <small>${configured ? '已连接 AI' : '未连接 AI，会用内置教程回答'}</small></h3>
+      <p class="cue-ve-plugin-workshop-note">插件工坊只负责制作插件，和许愿台（写 CSS）的聊天记录分开保存；两边共享记忆、项目上下文和最近点选的类名。</p>
+      <div class="cue-ve-shared-memory" data-ve="shared-memory"><strong>共享记忆（许愿台与插件工坊共用）</strong>${memory.length ? memory.map((item) => `<span class="cue-ve-memory-chip">${escapeHTML(item)}</span>`).join('') : '<small>还没有共享记忆。在任意一边输入“记住：我喜欢蓝色”就会记在这里。</small>'}</div>
+      <div class="cue-ve-plugin-chat-log" data-ve="plugin-chat-log" aria-live="polite">${turns}</div>
+      <form data-ve="plugin-form" class="cue-ve-chat-form">
+        <label for="cue-ve-plugin-chat-input">想让插件做什么？</label>
+        <textarea id="cue-ve-plugin-chat-input" rows="3" maxlength="3000" placeholder="例如：把菜单按钮挪到右侧，或者做一个反色插件…"></textarea>
+        <div class="cue-ve-wish-actions"><button type="submit" class="cue-ve-button"${isPluginRequesting ? ' disabled' : ''}>${isPluginRequesting ? '正在生成…' : '发送给插件工坊'}</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="plugins">看六篇插件教程</button></div>
+      </form>
+    </section>`;
+  }
+  function renderPluginTutorials() {
+    const rows = PLUGIN_TUTORIALS.map((tutorial, index) => {
+      const open = pluginTutorialOpen === tutorial.id || (!pluginTutorialOpen && index === 0);
+      return `<details class="cue-ve-plugin-tutorial" data-plugin-tutorial="${escapeHTML(tutorial.id)}"${open ? ' open' : ''}>
+        <summary><strong>${escapeHTML(tutorial.title)}</strong><small>${escapeHTML(pluginTypeLabel(tutorial.type))}</small></summary>
+        <p>${escapeHTML(tutorial.summary)}</p>
+        <ol>${tutorial.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join('')}</ol>
+        <pre class="cue-ve-code-block"><code>${escapeHTML(tutorial.code)}</code></pre>
+        <div class="cue-ve-plugin-tutorial-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(tutorial.code)}">复制示例</button><button type="button" class="cue-ve-button" data-ve-action="try-plugin-tutorial" data-tutorial-id="${escapeHTML(tutorial.id)}">试运行示例</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="add-plugin-tutorial" data-tutorial-id="${escapeHTML(tutorial.id)}">直接加入插件列表</button></div>
+        <p class="cue-ve-plugin-tutorial-note">${escapeHTML(tutorial.note || '')}</p>
+      </details>`;
+    }).join('');
+    return `<section class="cue-ve-plugin-tutorials" aria-label="插件教程"><h3>插件教程（${PLUGIN_TUTORIALS.length} 篇，示例可复制、可试运行）</h3>${rows}</section>`;
+  }
+  function renderPlugins() {
+    const inspector = root?.querySelector('[data-ve="inspector"]');
+    if (!inspector) return;
+    const current = project();
+    const list = normalizePlugins(current.plugins);
+    const rows = list.map((plugin) => {
+      const status = pluginStatuses.get(plugin.id);
+      const statusText = status?.status === 'error' ? `出错：${status.error || '运行失败'}` : status?.status === 'running' ? '运行中' : plugin.enabled ? '待运行' : '已停用';
+      return `<article class="cue-ve-plugin-card${plugin.enabled ? '' : ' is-disabled'}" data-plugin-id="${escapeHTML(plugin.id)}">
+        <header><div><strong>${escapeHTML(plugin.name)}</strong><small>${escapeHTML(pluginTypeLabel(plugin.type))} · ${escapeHTML(plugin.description || '没有写说明')}</small></div><span class="cue-ve-plugin-status" data-plugin-status-id="${escapeHTML(plugin.id)}" data-state="${escapeHTML(status?.status || (plugin.enabled ? 'idle' : 'idle'))}">${escapeHTML(statusText)}</span></header>
+        <div class="cue-ve-plugin-card-actions">
+          <label class="cue-ve-plugin-toggle"><input type="checkbox" data-ve-plugin-toggle="${escapeHTML(plugin.id)}"${plugin.enabled ? ' checked' : ''}> 启用</label>
+          <button type="button" class="cue-ve-mini-button" data-ve-action="edit-plugin" data-id="${escapeHTML(plugin.id)}">查看 / 编辑</button>
+          <button type="button" class="cue-ve-mini-button" data-ve-action="export-plugin" data-id="${escapeHTML(plugin.id)}">导出 .${escapeHTML(plugin.type)}</button>
+          <button type="button" class="cue-ve-mini-button cue-ve-remove" data-ve-action="delete-plugin" data-id="${escapeHTML(plugin.id)}" aria-label="删除插件 ${escapeHTML(plugin.name)}">×</button>
+        </div>
+        <details><summary>查看代码（${plugin.code.length.toLocaleString()} 字）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(plugin.code)}</code></pre></details>
+      </article>`;
+    }).join('');
+    inspector.innerHTML = `<div class="cue-ve-plugins">
+      <header class="cue-ve-plugins-heading"><strong>插件</strong><span>${list.length}/${MAX_PLUGINS} 个</span></header>
+      <p class="cue-ve-plugin-trust">只运行你自己写或信任的插件。插件只在当前工作台预览里临时生效（真实预览和临时展示台都会生效）；停用、删除或退出工作台会清理，不写酒馆文件，也不写酒馆 #customCSS。</p>
+      ${pluginPageNotice ? `<p class="cue-ve-plugin-notice" data-ve="plugin-notice">${escapeHTML(pluginPageNotice)}</p>` : ''}
+      <div class="cue-ve-plugin-toolbar"><button type="button" class="cue-ve-button" data-ve-action="new-plugin">新建插件</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-plugin">导入插件（.js / .json / .css）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="plugins">插件教程</button></div>
+      ${pluginEditing ? renderPluginEditor() : ''}
+      ${list.length ? `<div class="cue-ve-plugin-list">${rows}</div>` : '<p class="cue-ve-empty">还没有插件。可以点“新建插件”、导入 .js / .json / .css，或从下面的教程示例开始试运行。</p>'}
+      ${renderPluginDraftPanel()}
+      ${renderPluginWorkshop()}
+      ${renderPluginTutorials()}
+    </div>`;
+    updatePluginStatusUI();
+    const log = inspector.querySelector('[data-ve="plugin-chat-log"]');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+  function parsePluginWorkshopReply(text) {
+    const raw = String(text || '').trim();
+    const candidates = [];
+    const fenced = raw.match(/^```[a-zA-Z0-9_-]*\s*([\s\S]*?)\s*```$/);
+    if (fenced) candidates.push(fenced[1].trim());
+    candidates.push(raw);
+    candidates.push(...extractJsonCandidates(raw));
+    for (const candidate of candidates) {
+      let data;
+      try { data = JSON.parse(candidate); } catch { continue; }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
+      const reply = String(data.reply || data.summary || '').trim().slice(0, 2000);
+      const code = String(data.code || '').slice(0, MAX_PLUGIN_CODE);
+      if (!reply && !code) continue;
+      const draft = code.trim() ? {
+        name: String(data.name || '插件草稿').replace(/[\r\n]+/g, ' ').trim().slice(0, 60),
+        type: ['js', 'json', 'css'].includes(data.type) ? data.type : undefined,
+        code,
+        config: data.config && typeof data.config === 'object' && !Array.isArray(data.config) ? data.config : {},
+        description: String(data.description || data.summary || '').slice(0, 240),
+        summary: String(data.summary || data.description || reply).slice(0, 500),
+      } : null;
+      if (draft && !draft.type) draft.type = undefined;
+      return {
+        reply: reply || '插件草稿已生成，请先试运行检查。',
+        steps: Array.isArray(data.steps) ? data.steps.map((step) => String(step || '').slice(0, 240)).filter(Boolean).slice(0, 8) : [],
+        draft,
+      };
+    }
+    return { reply: raw || '插件工坊没有返回可读内容。', steps: [], draft: null };
+  }
+  function submitPluginWorkshop(event) {
+    event.preventDefault();
+    if (isPluginRequesting) return;
+    const input = root?.querySelector('#cue-ve-plugin-chat-input');
+    const prompt = String(input?.value || '').trim();
+    if (!prompt) { setStatus('先写下想让插件做什么。', true); return; }
+    input.value = '';
+    const remembered = rememberFromPrompt(prompt);
+    pluginChatTurns.push({ role: 'user', text: prompt });
+    pluginChatTurns = pluginChatTurns.slice(-MAX_PLUGIN_CHAT_TURNS);
+    save();
+    const api = settings().visualEditorApi;
+    const configured = !!(String(api.endpoint || '').trim() && String(api.model || '').trim());
+    if (!configured) {
+      const local = localPluginTeachReply(prompt);
+      pluginChatTurns.push({ role: 'assistant', text: local.reply, steps: local.steps, local: true, pluginDraft: local.pluginDraft });
+      pluginChatTurns = pluginChatTurns.slice(-MAX_PLUGIN_CHAT_TURNS);
+      pendingPluginDraft = local.pluginDraft;
+      previewPlugin = normalizePluginDraft(local.pluginDraft);
+      save();
+      updatePreview();
+      renderInspector();
+      setStatus(remembered ? `已记入共享记忆，并用内置插件教程回答：${local.pluginDraft.name}。` : `还没有配置 AI 服务：这次用内置插件教程回答，已把「${local.pluginDraft.name}」放进草稿，可先试运行。`);
+      return;
+    }
+    void askPluginWorkshop(prompt);
+  }
+  async function askPluginWorkshop(prompt) {
+    const api = settings().visualEditorApi;
+    if (!String(api.endpoint || '').trim()) { setStatus('请先填写 Chat Completions API 地址。', true); return; }
+    let endpoint;
+    try { endpoint = safeEndpoint(api.endpoint); } catch (error) { setStatus(error.message, true); return; }
+    if (!String(api.model || '').trim()) { setStatus('请先填写模型名称。', true); return; }
+    isPluginRequesting = true;
+    renderInspector();
+    const context = {
+      request: prompt,
+      mode: 'plugin-workshop',
+      sillyTavernVersion: hostVersion(),
+      project: sharedMemoryContext().project,
+      selected: sharedMemoryContext().selected,
+      recentPicks: sharedMemoryContext().recentPicks,
+      sharedMemory: normalizeSharedMemory(project().sharedMemory),
+      plugins: normalizePlugins(project().plugins).map((item) => ({ name: item.name, type: item.type, enabled: item.enabled })),
+      tutorials: PLUGIN_TUTORIALS.map((item) => ({ id: item.id, title: item.title, type: item.type, code: item.code })),
+      privacy: 'Only workbench plugin context and DOM structure/selector context are provided; do not request or infer chat message text, character dialogue, account details, or unrelated page content.',
+    };
+    const systemPrompt = `你是 SillyTavern 美化拼贴插件的“插件工坊老师”，面向零基础新手，用简明中文回答。你只制作工作台插件，不写酒馆文件，不写 #customCSS，也不改主页面。插件只在工作台的同源预览 iframe 内运行，停用/删除/退出时会清理。
+插件有三种类型：js（JavaScript，使用 api 对象）、json（纯配置动作）、css（直接写 CSS 选择器）。JS 可用 api：api.$ / api.$$ / api.create / api.move(目标, 容器, {position:'append'|'prepend'|'before'|'after'}) / api.addStyle(css) / api.setStyle(选择器, {属性:值}) / api.setText / api.setAttr / api.addClass / api.removeClass / api.tip(选择器, 文字) / api.on / api.cleanup(fn) / api.config / api.log。移动或改样式必须通过 api，清理会自动完成；不要写 document.querySelector 直接改主页面，不要写 fetch、localStorage、window.parent、top、location 跳转。
+JSON 插件格式：{"name":"…","config":{"accent":"#ffb347"},"actions":[{"type":"style","selector":"#send_form","styles":{"border-color":"{{accent}}"}},{"type":"move","selector":"#options_button","into":"#rightSendForm","position":"append"},{"type":"tip","selector":"#extensionsMenuButton","text":"…"}]}。CSS 插件直接写选择器，停用即移除。
+用户请求如果适合做成插件，请给出完整可运行代码；先说明改哪个真实元素（用酒馆 1.20.1 真实选择器，例如 #options_button、#extensionsMenuButton、#send_form、#rightSendForm、#top-settings-holder、#rightNavHolder、.avatar img），再给步骤，再给代码。插件工坊与许愿台的聊天记录分开，但共享 memory 里的用户偏好、项目上下文和最近点选类名。没有把握的选择器不要编造，教用户先在真实预览里点选确认。
+只返回严格 JSON：{"reply":"中文答复","summary":"草稿说明","name":"6~18字白话插件名","type":"js|json|css","code":"完整插件代码","config":{},"description":"一句话说明","steps":["步骤"]}。如果只是答疑不需要插件代码，省略 code 或给空字符串。不要带 Markdown 围栏，只返回 JSON。`;
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...pluginChatTurns.slice(0, -1).slice(-MAX_PLUGIN_CHAT_TURNS).map((turn) => ({ role: turn.role, content: turn.text })),
+      { role: 'user', content: JSON.stringify(context) },
+    ];
+    const controller = new AbortController();
+    pluginRequestController = controller;
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    try {
+      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ model: String(api.model).trim(), messages, temperature: 0.2, max_tokens: 6000 }), signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+      const bodyText = await response.text();
+      if (!response.ok) throw new Error(bodyText.slice(0, 300) || `HTTP ${response.status}`);
+      let payload;
+      try { payload = JSON.parse(bodyText); } catch { throw new Error('API 返回的不是有效 JSON。'); }
+      const content = payload?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string') throw new Error('API 回复中没有可读取的插件建议。');
+      const parsed = parsePluginWorkshopReply(content);
+      pluginChatTurns.push({ role: 'assistant', text: parsed.reply, steps: parsed.steps, pluginDraft: parsed.draft || undefined });
+      pluginChatTurns = pluginChatTurns.slice(-MAX_PLUGIN_CHAT_TURNS);
+      if (parsed.draft) {
+        pendingPluginDraft = parsed.draft;
+        previewPlugin = normalizePluginDraft(parsed.draft);
+        setStatus('插件工坊已生成插件草稿：先试运行检查效果，同意后再加入插件列表。');
+      } else {
+        setStatus('插件工坊已回复；没有生成插件代码。');
+      }
+      save();
+      updatePreview();
+      if (activeTab === 'plugins') renderInspector();
+    } catch (error) {
+      const message = error?.name === 'AbortError' ? '请求超时或已取消。' : String(error?.message || error || '插件工坊请求失败。').slice(0, 400);
+      pluginChatTurns.push({ role: 'assistant', text: `这次没能生成插件建议：${message}` });
+      pluginChatTurns = pluginChatTurns.slice(-MAX_PLUGIN_CHAT_TURNS);
+      save();
+      if (activeTab === 'plugins') renderInspector();
+      setStatus(message, true);
+    } finally {
+      clearTimeout(timeout);
+      if (pluginRequestController === controller) pluginRequestController = null;
+      isPluginRequesting = false;
+      if (activeTab === 'plugins' && root) renderInspector();
+    }
+  }
+
   function renderAssistant() {
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
@@ -2101,12 +2603,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const box = project().wishBox;
     const renderTurn = (turn, turnIndex) => {
       const steps = Array.isArray(turn.steps) && turn.steps.length ? `<ol class="cue-ve-chat-steps">${turn.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join('')}</ol>` : '';
-      const refs = Array.isArray(turn.references) && turn.references.length ? `<div class="cue-ve-chat-refs" aria-label="参考类名">${turn.references.map((ref) => `<span class="cue-ve-chat-ref">${ref.serialLabel ? `<span class="cue-ve-serial-badge" title="序号只用来找位置，不会写进 CSS">${escapeHTML(ref.serialLabel)}</span>` : ''}<button type="button" data-ve-copy="${escapeHTML(ref.selector)}" title="点一下复制这个选择器"><code>${escapeHTML(ref.selector)}</code></button><small>${escapeHTML(ref.label || '')}${ref.why ? ` · ${escapeHTML(ref.why)}` : ''}</small>${ref.targetId && TARGET_BY_ID.has(ref.targetId) ? `<button type="button" class="cue-ve-ref-info" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(ref.targetId)}">说明</button>` : ''}<button type="button" class="cue-ve-ref-send" data-ve-action="send-ref-to-code" data-selector="${escapeHTML(ref.selector)}" data-label="${escapeHTML(ref.label || '')}">发到代码区</button></span>`).join('')}</div>` : '';
+      const refs = Array.isArray(turn.references) && turn.references.length ? `<div class="cue-ve-chat-refs" aria-label="参考类名">${turn.references.map((ref) => `<span class="cue-ve-chat-ref">${ref.serialLabel ? `<span class="cue-ve-serial-badge" title="序号只用来找位置，不会写进 CSS">${escapeHTML(ref.serialLabel)}</span>` : ''}<button type="button" data-ve-copy="${escapeHTML(ref.selector)}" title="点一下复制这个选择器"><code>${escapeHTML(ref.selector)}</code></button><small>${escapeHTML(ref.label || '')}${ref.why ? ` · ${escapeHTML(ref.why)}` : ''}</small>${ref.targetId && TARGET_BY_ID.has(ref.targetId) ? `<button type="button" class="cue-ve-ref-info" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(ref.targetId)}">说明</button>` : ''}<button type="button" class="cue-ve-ref-send" data-ve-action="send-ref-to-temp" data-selector="${escapeHTML(ref.selector)}" data-label="${escapeHTML(ref.label || '')}">发到临时展示台</button></span>`).join('')}</div>` : '';
       const codeText = String(turn.code || turn.template || '');
       const imageLine = turn.imageLine === undefined || turn.imageLine === null ? '' : String(turn.imageLine);
       const imageHint = String(turn.imageHint || '');
       const previewWhere = String(turn.previewWhere || '');
-      const codeBlock = codeText ? `<div class="cue-ve-chat-code"><strong>${escapeHTML(turn.codeTitle || '完整 CSS 模板（可直接复制）')}</strong><pre class="cue-ve-code-block"><code>${escapeHTML(codeText)}</code></pre><div class="cue-ve-chat-code-actions"><button type="button" class="cue-ve-button" data-ve-copy="${escapeHTML(codeText)}">复制这段 CSS</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="append-chat-code" data-turn-index="${turnIndex}">追加到代码区并预览</button></div>${imageLine || imageHint ? `<p class="cue-ve-image-hint"><strong>换图改第 ${escapeHTML(imageLine || '1')} 行：</strong>${escapeHTML(imageHint || '把 url("...") 里的地址换成你的图片直链')}</p>` : ''}${previewWhere ? `<p class="cue-ve-preview-where"><strong>去哪看效果：</strong>${escapeHTML(previewWhere)}</p>` : ''}</div>` : '';
+      const codeBlock = codeText ? `<div class="cue-ve-chat-code"><strong>${escapeHTML(turn.codeTitle || '完整 CSS 模板（可直接复制）')}</strong><pre class="cue-ve-code-block"><code>${escapeHTML(codeText)}</code></pre><div class="cue-ve-chat-code-actions"><button type="button" class="cue-ve-button" data-ve-copy="${escapeHTML(codeText)}">复制这段 CSS</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="send-chat-code-temp" data-turn-index="${turnIndex}">送到临时展示台看看</button></div>${imageLine || imageHint ? `<p class="cue-ve-image-hint"><strong>换图改第 ${escapeHTML(imageLine || '1')} 行：</strong>${escapeHTML(imageHint || '把 url("...") 里的地址换成你的图片直链')}</p>` : ''}${previewWhere ? `<p class="cue-ve-preview-where"><strong>去哪看效果：</strong>${escapeHTML(previewWhere)}</p>` : ''}</div>` : '';
       const label = turn.notice ? '工作台' : turn.role === 'user' ? '你的许愿' : turn.local ? '本地教学助手（未连接 AI）' : 'AI 草稿';
       return `<div class="cue-ve-chat-turn is-${turn.role}${turn.notice ? ' is-notice' : ''}"><b>${label}</b><p>${escapeHTML(turn.text)}</p>${codeBlock}${steps}${refs}</div>`;
     };
@@ -2123,26 +2625,28 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
           ${configured ? '' : '<p class="cue-ve-local-teach-hint">还没填 AI 服务也可以直接提问：会用工作台内置的目录和教程回答（不会改代码）。</p>'}
         </details>
         <details class="cue-ve-ai-context" aria-label="即将提供给 AI 的工作台上下文"${aiTargetContext ? ' open' : ''}><summary>AI 能看到的真实上下文</summary><span>酒馆：${escapeHTML(hostVersion())}</span><span>设备布局：${escapeHTML(workbenchMode())} · ${Math.round(viewportWidth())}×${Math.round(viewportHeight())}</span><span>选中区域：${escapeHTML(component?.name || '尚未选中；可先到真实预览页点选')}</span>${selector ? `<code>${escapeHTML(selector)}</code>` : ''}${aiTargetContext ? `<span class="cue-ve-ai-context-target">本次问 AI 的目标：${escapeHTML(aiTargetContext.serialLabel || '自由点选')}「${escapeHTML(aiTargetContext.label)}」<code>${escapeHTML(aiTargetContext.selector)}</code><button type="button" class="cue-ve-mini-button" data-ve-action="clear-ai-context">不指定了</button></span>` : ''}</details>
+        <div class="cue-ve-shared-memory" data-ve="shared-memory"><strong>共享记忆（许愿台与插件工坊共用）</strong>${normalizeSharedMemory(project().sharedMemory).length ? normalizeSharedMemory(project().sharedMemory).map((item) => `<span class="cue-ve-memory-chip">${escapeHTML(item)}</span>`).join('') : '<small>还没有共享记忆。输入“记住：我喜欢蓝色”就会记在这里，插件工坊也能看到。</small>'}</div>
         ${renderCodeDraftActions()}
         <div class="cue-ve-wish-window" data-ve-wish-window style="height:${box.chatHeight}px">
           <div class="cue-ve-chat-log" data-ve="chat-log" aria-live="polite">${log}</div>
           <button type="button" class="cue-ve-chat-resize" data-ve-chat-resize aria-label="上下拖动调整聊天窗口高度" title="按住上下拖动，放大或缩小聊天窗口"><span aria-hidden="true">↕</span><small>上下拖动</small></button>
         </div>
         <div class="cue-ve-chat-error" data-ve="assistant-status" role="status"></div>
-        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：CSS 会临时显示在真实酒馆页面，检查后同意并放进许愿箱，或丢弃草稿继续聊。</p>
+        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：会先送到「临时展示台」单独试看，不会改真实预览和 CSS 代码区；满意后点“放进许愿收藏柜”，或丢弃草稿继续聊。</p>
       </div>
       <form data-ve="assistant-form" class="cue-ve-chat-form cue-ve-wish-form">
         <label for="cue-ve-chat-input">你想把酒馆改成什么样？</label>
         <textarea id="cue-ve-chat-input" rows="3" maxlength="3000" placeholder="例如：聊天气泡改成半透明磨砂玻璃，字再亮一点…"></textarea>
         <div class="cue-ve-wish-actions">
-          <button type="button" class="cue-ve-button cue-ve-button-secondary cue-ve-wish-box-button" data-ve-action="open-wish-box">许愿箱 <span class="cue-ve-wish-count">${box.items.length}</span></button>
+          <button type="button" class="cue-ve-button cue-ve-button-secondary cue-ve-wish-box-button" data-ve-action="open-wish-box">许愿收藏柜 <span class="cue-ve-wish-count">${box.items.length}</span></button>
           <button type="submit" class="cue-ve-button cue-ve-wish-chat-button"${isRequesting ? ' disabled' : ''}>${isRequesting ? '正在生成…' : '聊天'}</button>
         </div>
-        <small class="cue-ve-wish-form-hint">点「聊天」发送想法并生成代码；点「许愿箱」查看每次许愿的代码。点许愿项直接去 CSS 代码区修改，长按可改名或删除。</small>
+        <small class="cue-ve-wish-form-hint">点「聊天」发送想法并生成代码；生成结果先送到「临时展示台」试看，满意后放进「许愿收藏柜」。点收藏柜里一项会把代码送进 CSS 代码区并切回真实预览，长按可改名或删除。</small>
       </form>
     </div>`;
     const node = inspector.querySelector('[data-ve="chat-log"]');
     if (node && chatTurns.length) node.scrollTop = node.scrollHeight;
+    syncStageUI();
   }
 
   function cssSearchSource() {
@@ -2212,33 +2716,21 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function codeValue(key) {
-    if (key === 'customCss' && pendingCodeDraft?.hasCss) return pendingCodeDraft.customCss;
     return key === 'customCss' ? project().customCss || '' : '';
   }
-
   function updateCodeValue(key, value) {
     if (key !== 'customCss') return;
     const textValue = String(value || '').slice(0, MAX_CUSTOM_CSS);
-    if (pendingCodeDraft?.hasCss) {
-      pendingCodeDraft.customCss = textValue;
-      updatePreview();
-      const count = root?.querySelector('[data-ve="code-char-count"]');
-      if (count) count.textContent = `${textValue.length.toLocaleString()} 字`;
-      setStatus('你正在编辑未保存的 AI 草稿；点“接受并保存”才会写入本地作品。');
-      return;
-    }
     setCode(key, textValue);
     const count = root?.querySelector('[data-ve="code-char-count"]');
     if (count) count.textContent = `${textValue.length.toLocaleString()} 字`;
   }
-
   function renderCodeDraftActions(showOpenCode = activeTab !== 'code') {
     if (!pendingCodeDraft?.hasCss) return '';
-    const openCode = showOpenCode ? '<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-code-draft">去代码页检查</button>' : '';
-    const draftName = String(pendingCodeDraft.name || '').trim();
-    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 尚未保存${draftName ? ` · 将命名为「${escapeHTML(draftName)}」` : ''}</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（CSS 草稿）</p><p>CSS 草稿已临时放到真实酒馆页面预览，检查满意后点“同意并放进许愿箱”，工作台会把它放进许愿箱并同时写入 CSS 代码区。</p><details class="cue-ve-draft-code"><summary>查看这份临时 CSS 草稿（${String(pendingCodeDraft.customCss || '').length.toLocaleString()} 字）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(pendingCodeDraft.customCss || '')}</code></pre></details><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">同意并放进许愿箱</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openCode}</div></section>`;
+    const openTemp = '<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="show-temp-stage">看临时展示台</button>';
+    const draftName = String(pendingCodeDraft.name || tempStageMeta.name || '').trim();
+    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 在临时展示台试看${draftName ? ` · 将命名为「${escapeHTML(draftName)}」` : ''}</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（CSS 草稿）</p><p>这份 CSS 只在「临时展示台」里单独试看，没有改真实预览、CSS 代码区或许愿收藏柜。满意后点“放进许愿收藏柜”；想改真实样式请先放进收藏柜，再从收藏柜点进 CSS 代码区。</p><details class="cue-ve-draft-code"><summary>查看这份临时 CSS 草稿（${String(pendingCodeDraft.customCss || '').length.toLocaleString()} 字）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(pendingCodeDraft.customCss || '')}</code></pre></details><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">放进许愿收藏柜</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openTemp}</div></section>`;
   }
-
   function findNextCodeMatch() {
     const query = String(cssSearchQuery || '').trim();
     const editor = root?.querySelector('#cue-ve-code-editor');
@@ -2255,53 +2747,21 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function acceptCodeDraft() {
-    if (!pendingCodeDraft) return;
-    const current = project();
-    let savedName = '';
-    if (pendingCodeDraft.hasCss) {
-      const code = String(pendingCodeDraft.customCss || '').slice(0, MAX_CUSTOM_CSS);
-      if (!code.trim()) { setStatus('这份草稿里没有可保存的 CSS。', true); return; }
-      current.customCss = code;
-      savedName = autoWishName({ name: pendingCodeDraft.name, summary: pendingCodeDraft.summary }, pendingCodeDraft.prompt || '');
-      const item = normalizeWishItem({
-        id: makeId(), name: savedName, code,
-        summary: pendingCodeDraft.summary || '', prompt: pendingCodeDraft.prompt || '', createdAt: Date.now(),
-      }, 0);
-      const existingIndex = current.wishBox.items.findIndex((wish) => normalizedCssChunk(wish.code) === normalizedCssChunk(code));
-      if (existingIndex >= 0) {
-        const existing = current.wishBox.items.splice(existingIndex, 1)[0];
-        existing.name = item.name;
-        existing.code = code;
-        existing.summary = item.summary;
-        existing.prompt = item.prompt;
-        existing.createdAt = item.createdAt;
-        current.wishBox.items.unshift(existing);
-      } else {
-        current.wishBox.items.unshift(item);
-      }
-      current.wishBox = normalizeWishBox(current.wishBox);
+    if (!pendingCodeDraft && !tempStageCss) return;
+    if (!tempStageCss && pendingCodeDraft?.hasCss) {
+      setTempStageCss(pendingCodeDraft.customCss || '', {
+        name: pendingCodeDraft.name || '', summary: pendingCodeDraft.summary || '', prompt: pendingCodeDraft.prompt || '', source: 'ai',
+      }, { activate: true, keepDraft: true });
     }
-    const summary = pendingCodeDraft.summary;
-    pendingCodeDraft = null;
-    wishEdit = null;
-    if (savedName) {
-      chatTurns.push({ role: 'assistant', text: `已同意并放进许愿箱「${savedName}」，同时写入 CSS 代码区。点许愿箱里这一项可以直接修改代码。`, notice: true });
-      chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
-    }
-    save();
-    updatePreview();
-    renderAll();
-    setStatus(savedName ? `已同意并放进许愿箱「${savedName}」，同时写入 CSS 代码区。` : `已接受 AI 草稿并保存到本地作品：${summary}`);
+    acceptTempStage();
   }
-
   function discardCodeDraft() {
-    if (!pendingCodeDraft) return;
-    pendingCodeDraft = null;
-    updatePreview();
+    if (!pendingCodeDraft && !tempStageCss) return;
+    clearTempStage({ returnToReal: true, silent: true });
+    save();
     renderAll();
-    setStatus('已丢弃 AI 草稿；原有 CSS 代码和作品设置保持不变。');
+    setStatus('已丢弃 AI 草稿并清空临时展示台；CSS 代码区、真实预览和作品设置保持不变。');
   }
-
   function commitWishEdit({ silent = false } = {}) {
     if (!wishEdit) return false;
     const current = project();
@@ -2338,9 +2798,9 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   async function copyFullCss() {
     try {
       const portable = await portableImageData();
-      const css = fullCss({ usePending: true, imageSources: portable.sources, includeWishes: true });
+      const css = fullCss({ imageSources: portable.sources, includeWishes: true });
       const ok = await copyTextToClipboard(css, { document, navigator: window.navigator });
-      setStatus(ok ? `已复制完整 CSS（${css.length.toLocaleString()} 字，含许愿箱与本地图源）；第一行是固定作者署名。` : '复制失败；请手动选中代码或使用“导出完整 CSS 到本地”。', !ok);
+      setStatus(ok ? `已复制完整 CSS（${css.length.toLocaleString()} 字，含许愿收藏柜与本地图源）；第一行是固定作者署名。` : '复制失败；请手动选中代码或使用“导出完整 CSS 到本地”。', !ok);
     } catch (error) {
       setStatus(error?.message || '完整 CSS 复制失败。', true);
     }
@@ -2350,23 +2810,23 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
     const value = codeValue('customCss');
-    const pending = !!pendingCodeDraft?.hasCss;
     if (wishEdit && !findWishItem(wishEdit.itemId)) wishEdit = null;
     const editingWish = wishEdit ? findWishItem(wishEdit.itemId) : null;
     const savedCss = generateCss();
     inspector.innerHTML = `<div class="cue-ve-code-panel cue-ve-code-workbench">
       <header class="cue-ve-code-heading"><strong>代码工作区</strong><span data-ve="code-char-count">${value.length.toLocaleString()} 字</span></header>
-      <p class="cue-ve-code-intro">右侧直接编辑 CSS，中央显示当前真实 SillyTavern 页面。CSS 输入后即时临时预览；自动生成的 CSS 可折叠查看。保存与文件导入 / 导出都由你控制。</p>
+      <p class="cue-ve-code-intro">这里是真实预览对应的 CSS 代码区：修改后中央真实酒馆页面即时生效，自动生成的 CSS 可折叠查看。想先单独试许愿台给出的片段，请用顶部「临时展示台」切换；临时展示台里的试写不会改这里。保存与文件导入 / 导出都由你控制。</p>
       ${editingWish ? `<div class="cue-ve-wish-edit-banner" data-ve-wish-edit-banner><div><strong>正在修改许愿项「${escapeHTML(editingWish.name)}」</strong><p>下面代码区已经换成这项的代码并自动选中。改完点“保存到许愿项”；点“取消修改”会恢复修改前的 CSS。</p></div><div class="cue-ve-wish-edit-actions"><button type="button" class="cue-ve-button" data-ve-action="save-wish-edit">保存到许愿项</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="cancel-wish-edit">取消修改</button></div></div>` : ''}
       ${recentPicks.length ? `<div class="cue-ve-recent-picks" aria-label="最近点选的类名"><strong>最近点选的类名（点一下再插入一个空规则）</strong>${recentPicks.map((pick, index) => `<span class="cue-ve-recent-pick"><button type="button" data-ve-action="insert-recent-pick" data-index="${index}"><strong>${escapeHTML(pick.label)}</strong><code>${escapeHTML(pick.selector)}</code></button><button type="button" data-ve-copy="${escapeHTML(pick.selector)}" aria-label="复制 ${escapeHTML(pick.selector)}">复制</button></span>`).join('')}</div>` : ''}
       <p class="cue-ve-code-tip">不知道写什么？<button type="button" class="cue-ve-link-button" data-ve-action="open-templates">打开抄作业模板库（一键追加，不覆盖已有代码）</button>，或<button type="button" class="cue-ve-link-button" data-ve-action="apply-template" data-template-id="full-site-demo">一键追加整套示例（整站）</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="images">第 4 章图源与引图</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="effects">第 6 章效果教程</button>，或在「真实预览」里点选页面元素后点「类名发到代码区」。</p>
       <div class="cue-ve-code-search"><label class="cue-ve-field">在当前 CSS 中查找<input type="search" data-ve-code-search value="${escapeHTML(cssSearchQuery)}" placeholder="输入要查找的代码或选择器"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-code-next">查找下一处</button></div>
-      <label class="cue-ve-field cue-ve-code-editor-label">CSS 代码（${pending ? 'AI 未保存草稿' : editingWish ? `正在修改许愿项「${escapeHTML(editingWish.name)}」` : '输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="customCss" placeholder="例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。">${escapeHTML(value)}</textarea></label>
+      <label class="cue-ve-field cue-ve-code-editor-label">CSS 代码（${editingWish ? `正在修改许愿收藏柜里的「${escapeHTML(editingWish.name)}」` : '对应真实预览 · 输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="customCss" placeholder="例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。">${escapeHTML(value)}</textarea></label>
       <div class="cue-ve-code-actions">
-        <button type="button" class="cue-ve-button" data-ve-action="save-code"${pending ? ' disabled' : ''}>保存代码</button>
+        <button type="button" class="cue-ve-button" data-ve-action="save-code">保存代码</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy-target="#cue-ve-code-editor">复制当前 CSS 代码</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="copy-full-css">复制完整 CSS（含署名）</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="refresh-code-preview">更新 CSS 预览</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="refresh-code-preview">更新真实预览</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="show-temp-stage">打开临时展示台</button>
         <button type="button" class="cue-ve-button" data-ve-action="download-css">导出完整 CSS 到本地</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-css">从本地导入 CSS</button>
       </div>
@@ -2388,8 +2848,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     });
     if (activeTab === 'assistant') renderAssistant();
     else if (activeTab === 'code') renderCode();
+    else if (activeTab === 'plugins') renderPlugins();
     else if (activeTab === 'work') renderCreatorInfo();
     else renderPropertyInspector();
+    syncMobileNavigation();
+    syncStageUI();
   }
 
   function renderAll() {
@@ -2406,6 +2869,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     renderTargetCatalog();
     root.querySelector('[data-ve="preview-target-label"]').textContent = selectedDecoration()?.name || selectedComponent()?.name || '点选画布里的内容开始编辑';
     renderInspector();
+    syncStageUI();
     updatePreview();
   }
 
@@ -2818,7 +3282,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   async function exportProject() {
-    if (pendingCodeDraft) { setStatus('还有未接受的 AI 代码草稿；请先在代码页检查并“同意并放进许愿箱”，或丢弃草稿后再导出作品包。', true); return; }
     const current = project();
     let portable;
     try { portable = await portableImageData(); }
@@ -2837,23 +3300,179 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         themeVars: normalizeThemeVars(current.themeVars),
         customCss: current.customCss,
         wishBox: normalizeWishBox(current.wishBox),
+        plugins: normalizePlugins(current.plugins),
+        sharedMemory: normalizeSharedMemory(current.sharedMemory),
         exportedCss: fullCss({ imageSources: portable.sources, includeWishes: true }),
       },
     };
     downloadFile(`${safeFilename(current.name)}.stwork.json`, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
-    setStatus('可分享作品包已导出；图源、页面位置、许愿箱、创作者资料和项目设置已打包，不含 API Key、AI 对话或酒馆私人数据。');
+    setStatus('可分享作品包已导出；图源、页面位置、许愿收藏柜、插件、共享记忆、创作者资料和项目设置已打包，不含 API Key、AI 对话或酒馆私人数据。');
   }
 
   async function exportCss() {
-    if (pendingCodeDraft?.hasCss) { setStatus('还有未接受的 AI CSS 草稿；先检查并“同意并放进许愿箱”，或丢弃草稿后再导出完整 CSS。', true); return; }
     try {
       const portable = await portableImageData();
       const css = fullCss({ imageSources: portable.sources, includeWishes: true });
       downloadFile(`${safeFilename(project().name)}.css`, css, 'text/css;charset=utf-8');
-      setStatus(`CSS 已导出（${css.length.toLocaleString()} 字，含许愿箱）；第一行是固定作者署名，本地图源已转换为可携带的数据地址。`);
+      setStatus(`CSS 已导出（${css.length.toLocaleString()} 字，含许愿收藏柜）；第一行是固定作者署名，本地图源已转换为可携带的数据地址。`);
     } catch (error) { setStatus(error?.message || 'CSS 导出失败。', true); }
   }
 
+  function readPluginEditorValues() {
+    const base = pluginEditing || { id: '', name: '', type: 'js', description: '', code: '', config: '{}' };
+    const fields = {};
+    root?.querySelectorAll('[data-ve-plugin-editor]').forEach((field) => {
+      fields[field.dataset.vePluginEditor] = field.value;
+    });
+    const type = ['js', 'json', 'css'].includes(fields.type ?? base.type) ? (fields.type ?? base.type) : 'js';
+    return {
+      id: base.id || '',
+      name: String(fields.name ?? base.name ?? '').trim().slice(0, 60),
+      type,
+      description: String(fields.description ?? base.description ?? '').trim().slice(0, 240),
+      code: String(fields.code ?? base.code ?? ''),
+      config: String(fields.config ?? base.config ?? '{}'),
+    };
+  }
+  function validatePluginEditorDraft(values) {
+    if (!values.name) return { ok: false, error: '请先给插件起一个名字。' };
+    if (!values.code.trim()) return { ok: false, error: '插件代码不能为空。' };
+    let config = {};
+    const configText = String(values.config || '').trim();
+    if (configText) {
+      try {
+        const parsed = JSON.parse(configText);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, error: '配置 JSON 需要是一个对象，例如 {"accent":"#ffb347"}。' };
+        config = parsed;
+      } catch { return { ok: false, error: '配置 JSON 格式不对，请检查引号、逗号和括号。' }; }
+    }
+    const checked = validatePluginInput(`plugin.${values.type}`, values.code);
+    if (!checked.ok) return checked;
+    return {
+      ok: true,
+      name: values.name,
+      type: checked.type,
+      description: values.description,
+      code: values.code.trim(),
+      config: normalizePluginConfig({ ...checked.config, ...config }),
+    };
+  }
+  function savePluginEditor() {
+    const values = readPluginEditorValues();
+    const checked = validatePluginEditorDraft(values);
+    if (!checked.ok) {
+      pluginEditing = { ...values };
+      pluginPageNotice = checked.error;
+      renderInspector();
+      setStatus(checked.error, true);
+      return;
+    }
+    const current = project();
+    const existingIndex = values.id ? current.plugins.findIndex((item) => item.id === values.id) : -1;
+    const existing = existingIndex >= 0 ? current.plugins[existingIndex] : null;
+    if (!existing && current.plugins.length >= MAX_PLUGINS) {
+      const message = `一个作品最多保存 ${MAX_PLUGINS} 个插件，请先删除不用的插件。`;
+      pluginPageNotice = message;
+      renderInspector();
+      setStatus(message, true);
+      return;
+    }
+    const saved = normalizePlugin({
+      id: existing?.id || makeId(), name: checked.name, type: checked.type, description: checked.description,
+      code: checked.code, config: checked.config, enabled: existing ? existing.enabled : true, createdAt: existing?.createdAt || Date.now(),
+    }, existingIndex >= 0 ? existingIndex : 0);
+    if (existingIndex >= 0) current.plugins[existingIndex] = saved;
+    else current.plugins.unshift(saved);
+    current.plugins = normalizePlugins(current.plugins);
+    pluginEditing = null;
+    pendingPluginDraft = null;
+    previewPlugin = null;
+    pluginPageNotice = `已保存插件「${saved.name}」（${pluginTypeLabel(saved.type)}）；它只在当前工作台预览里临时生效，退出后会清理。`;
+    save();
+    renderAll();
+    updatePreview();
+    setStatus(`插件「${saved.name}」已保存到作品；停用、删除或退出工作台会清理它的效果。`);
+  }
+  function tryPluginEditor() {
+    const values = readPluginEditorValues();
+    const checked = validatePluginEditorDraft(values);
+    if (!checked.ok) {
+      pluginEditing = { ...values };
+      pluginPageNotice = checked.error;
+      renderInspector();
+      setStatus(checked.error, true);
+      return;
+    }
+    pluginEditing = { ...values };
+    pendingPluginDraft = null;
+    previewPlugin = normalizePlugin({
+      id: `preview-${values.id || 'new'}`, name: checked.name, type: checked.type, description: checked.description,
+      code: checked.code, config: checked.config, enabled: true, createdAt: Date.now(),
+    }, 0);
+    pluginPageNotice = `正在试运行插件「${checked.name}」：只临时作用在预览里，还没有保存；满意后点“保存插件”。`;
+    updatePreview();
+    renderInspector();
+    setStatus(`正在试运行插件「${checked.name}」；它还没有加入插件列表，停用或退出会清理。`);
+  }
+  async function importPluginFile(file) {
+    if (!file) return;
+    if (file.size > MAX_PLUGIN_CODE * 2 + 20000) {
+      const message = '插件文件太大，无法作为插件导入。';
+      pluginPageNotice = message;
+      activeTab = 'plugins';
+      renderAll();
+      setStatus(message, true);
+      return;
+    }
+    try {
+      const text = await file.text();
+      const checked = validatePluginInput(file.name || '', text);
+      if (!checked.ok) {
+        pluginPageNotice = checked.error;
+        activeTab = 'plugins';
+        if (workbenchMode() === 'mobile') mobileView = 'edit';
+        renderAll();
+        setStatus(checked.error, true);
+        return;
+      }
+      const current = project();
+      if (current.plugins.length >= MAX_PLUGINS) {
+        const message = `一个作品最多保存 ${MAX_PLUGINS} 个插件，请先删除不用的插件。`;
+        pluginPageNotice = message;
+        renderAll();
+        setStatus(message, true);
+        return;
+      }
+      const plugin = normalizePlugin({
+        name: checked.name, type: checked.type, code: checked.code, config: checked.config,
+        description: '从本地文件导入', enabled: true,
+      }, current.plugins.length);
+      current.plugins.unshift(plugin);
+      current.plugins = normalizePlugins(current.plugins);
+      pluginPageNotice = `已导入插件「${plugin.name}」（${pluginTypeLabel(plugin.type)}）。它已启用，只在当前工作台预览里临时生效。`;
+      activeTab = 'plugins';
+      if (workbenchMode() === 'mobile') mobileView = 'edit';
+      save();
+      renderAll();
+      updatePreview();
+      setStatus(`已导入并启用插件「${plugin.name}」；它只在当前工作台预览里临时生效，不写酒馆文件。`);
+    } catch (error) {
+      const message = String(error?.message || '无法读取这个插件文件。').slice(0, 240);
+      pluginPageNotice = message;
+      activeTab = 'plugins';
+      renderAll();
+      setStatus(message, true);
+    }
+  }
+  function exportPluginById(pluginId) {
+    const plugin = normalizePlugins(project().plugins).find((item) => item.id === String(pluginId || ''));
+    if (!plugin) { setStatus('这个插件已经不在插件列表里了。', true); return; }
+    const descriptor = pluginExportDescriptor(plugin);
+    downloadFile(descriptor.filename, descriptor.content, descriptor.mime);
+    pluginPageNotice = `已导出插件「${plugin.name}」为 ${descriptor.filename}；导出内容不含酒馆私人数据。`;
+    renderInspector();
+    setStatus(`插件「${plugin.name}」已导出为 ${descriptor.filename}。`);
+  }
   async function importCodeFile(file, key = 'customCss') {
     if (!file) return;
     if (key !== 'customCss') return;
@@ -2964,15 +3583,27 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       current.selectedId = checkedComponents[0]?.id || '';
       current.customCss = String(incoming.customCss || '').slice(0, MAX_CUSTOM_CSS);
       current.wishBox = normalizeWishBox(incoming.wishBox);
+      current.plugins = normalizePlugins(incoming.plugins);
+      current.sharedMemory = normalizeSharedMemory(incoming.sharedMemory);
+      current.wishChat = normalizeChatTurns(incoming.wishChat, MAX_CHAT_TURNS);
+      current.pluginChat = normalizeChatTurns(incoming.pluginChat, MAX_PLUGIN_CHAT_TURNS);
+      chatTurns = current.wishChat.slice();
+      pluginChatTurns = current.pluginChat.slice();
       // 旧作品包可能带有 customJs；酒馆用户侧只有 CSS，这里容错忽略，不保留也不报错。
       delete current.customJs;
       current.themeVars = normalizeThemeVars(incoming.themeVars);
       pendingSuggestion = null;
       pendingCodeDraft = null;
+      pendingPluginDraft = null;
+      previewPlugin = null;
+      pluginEditing = null;
+      tempStageCss = '';
+      tempStageMeta = { name: '', summary: '', prompt: '', source: '' };
+      stageMode = 'real';
       wishEdit = null;
       save();
       renderAll();
-      setStatus(`作品已导入并保存：${checkedComponents.length} 个页面位置、${checkedDecorations.length} 张自由贴图、${current.wishBox.items.length} 项许愿；不会自动修改酒馆样式。`);
+      setStatus(`作品已导入并保存：${checkedComponents.length} 个页面位置、${checkedDecorations.length} 张自由贴图、${current.wishBox.items.length} 项许愿收藏、${current.plugins.length} 个插件；不会自动修改酒馆样式。`);
     } catch (error) {
       setStatus(error?.message || '无法导入这个项目。', true);
     }
@@ -3066,15 +3697,16 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         note: target.source === 'official-source' ? '官方源码静态候选，未在当前页面逐项实测' : '整理目录里的白话位置',
       })),
       cheatSheet: guideCheatSheet(),
+      sharedMemory: sharedMemoryContext(),
       privacy: 'Only workbench code and DOM structure/selector context are provided; do not request or infer chat message text, character dialogue, account details, or unrelated page content.',
     };
     const systemPrompt = `你是 SillyTavern 整站美化的“老师 + 代码搭档”，面向零基础新手，用简明中文回答，并结合本次工作台操作上下文。SillyTavern 的用户侧自定义只有 CSS（#customCSS），没有原生的用户 JS 输入；所以你的所有代码都只能是 CSS，不要生成 JavaScript。你的任务有两种：用户想学、或不知道从哪下手时，必须“先给模板再教改”：先给一套完整可复制的 CSS 模板（每行后面用 /* 白话 */ 注释说明在干什么），再教用户改颜色、换图改第几行、去哪看效果；用户要直接改代码时，再给出完整 CSS 草稿。
-user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、SillyTavern 版本、真实 DOM 选择器、selected（当前选中区域，含 serial / serialLabel 序号）、focusedTarget（用户点“问 AI”带来的目标，含序号、名称、选择器），以及 references（从本地目录检索到的候选类名，每项含 label / serialLabel / selector / group / source / note）和 cheatSheet（美化组成小抄）。
+user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、SillyTavern 版本、真实 DOM 选择器、selected（当前选中区域，含 serial / serialLabel 序号）、focusedTarget（用户点“问 AI”带来的目标，含序号、名称、选择器），以及 references（从本地目录检索到的候选类名，每项含 label / serialLabel / selector / group / source / note）、cheatSheet（美化组成小抄）和 sharedMemory（许愿台与插件工坊共享的用户偏好、已确认类名与项目上下文）。
 规则：
 1. 只能引用 references、用户现有代码或 selected 里真实出现过的选择器；不确定的类名不要编造，改为教用户在真实预览里点“点选页面区域”，再点“类名发到代码区”。不要假设不存在的页面、角色，不要要求读取聊天正文。
 2. 先给模板再教改：reply 先说明改哪里（白话名 + 官方术语 + 选择器），再给教学步骤 steps（2～6 条，每条一句）。教学模板写进 template 字段：完整、可直接贴进“CSS 代码”的 CSS，每行属性后带 /* 白话 */ 注释；imageLine 写“换图改第几行”（例如“3”或“第 3 行”），imageHint 写怎么换图（本地图片导入会内嵌 data:image；网络图用 https 直链，不要 blob: 或本地路径），previewWhere 写去哪看效果（例如“中央真实预览的聊天区域”）。用户说“我想把聊天背景换成一张图但不会”时，直接给背景图模板、换图步骤和预览位置。
 3. 序号（serialLabel，如 #123）只用来在界面里找位置和指路，绝不能写进 CSS 选择器、CSS 注释、模板代码或导出文件；reply 里提到某个区域时先写序号再写白话名和选择器，例如“#123「聊天气泡」（.mes_text）”。如果 selected 或 focusedTarget 有 serialLabel，回答必须引用这个序号。references 最多 6 条，只放本次真正用到的参考类名，格式 [{"label":"聊天气泡","serialLabel":"#123","selector":".mes_text","why":"一句话为什么用它"}]；没有就给空数组。
-4. css 是给 CSS 编辑器的完整替换版本，不是片段：保留用户没有要求修改的部分、保留 :root 变量定义和未提及的容器 / 选择器，不删除已有规则；CSS 不要输出注释；纯答疑不改代码时省略 css 或给 null。name 是用户同意后放进许愿箱时显示的 6～18 字白话名字（例如“磨砂玻璃聊天气泡”“深蓝金边顶栏”），要说清效果，不要写类名或英文。template 是教学模板，带逐行白话注释，只用于展示和追加，不会覆盖用户代码。不要返回 js 字段。
+4. css 是给 CSS 编辑器的完整替换版本，不是片段：保留用户没有要求修改的部分、保留 :root 变量定义和未提及的容器 / 选择器，不删除已有规则；CSS 不要输出注释；纯答疑不改代码时省略 css 或给 null。三层流程必须讲对：你的 css 会先送到「临时展示台」单独试看（不写真实预览、不写 CSS 代码区），用户满意后点“放进许愿收藏柜”，再从许愿收藏柜点这一项才会送进 CSS 代码区并切回真实预览；真实预览始终等于 CSS 代码区 + 配方样式。name 是用户同意后放进许愿收藏柜时显示的 6～18 字白话名字（例如“磨砂玻璃聊天气泡”“深蓝金边顶栏”），要说清效果，不要写类名或英文。template 是教学模板，带逐行白话注释，只用于展示和送去临时展示台。不要返回 js 字段。
 5. 视觉必须原创：参考只用于确认类名、DOM 兼容写法和避免 bug，不得照搬任何模板的视觉设计，不复制他人代码或素材。
 6. 如果新要求和用户现有规则疑似冲突（例如同一属性两处不同值），先在 reply 里问清楚再改，不要擅自覆盖。
 7. 讲美化时要覆盖这些层次并说明各自效果：:root 全局变量（字体 / 主色 / 背景图源 / 图床前缀）、图源与裁剪（url()、background-size cover/contain/auto、background-position、background-repeat、多层背景、伪元素装饰图、蒙版压暗、opacity、mix-blend-mode）、颜色、材质面（毛玻璃 / 哑光 / 金属 / 纸张 / 霓虹 / 皮革）、纹理与质感、圆角 / 胶囊 / 圆形 / 发光描边 / 阴影层次、滚动条、隐藏元素、字体与 @font-face、边距与位移 / 旋转 / 缩放、z-index 层级。
@@ -3111,7 +3743,10 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
           name: autoWishName(draft, prompt),
           prompt,
         };
-        setStatus('AI 许愿已写好 CSS 草稿：已临时显示在真实酒馆页面，检查后点“同意并放进许愿箱”或丢弃。');
+        setTempStageCss(draft.css, {
+          name: pendingCodeDraft.name, summary: draft.summary, prompt, source: 'ai',
+        }, { activate: true, keepDraft: true });
+        setStatus('许愿台已写好 CSS 草稿：已送到临时展示台单独试看，不写真实预览和 CSS 代码区；满意后点“放进许愿收藏柜”或丢弃。');
       } else {
         setStatus('代码助手已回复；没有产生或保存代码改动。');
       }
@@ -3135,6 +3770,7 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     const prompt = String(input?.value || '').trim();
     if (!prompt) { setAssistantStatus('先写下想怎么调整。', true); return; }
     pendingSuggestion = null;
+    rememberFromPrompt(prompt);
     chatTurns.push({ role: 'user', text: prompt });
     chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
     input.value = '';
@@ -3302,6 +3938,8 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
       if (input) { input.value = wishChip.dataset.veWish || ''; input.focus(); }
       return;
     }
+    const stageButton = event.target.closest('[data-ve-stage]');
+    if (stageButton) { setStageMode(stageButton.dataset.veStage); return; }
     const tabButton = event.target.closest('[data-ve-tab]');
     if (tabButton) { activeTab = tabButton.dataset.veTab; renderInspector(); return; }
     const mobileViewButton = event.target.closest('[data-ve-mobile-view]');
@@ -3329,11 +3967,12 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     if (action === 'open-wish-box') { modalState = { kind: 'wishbox' }; renderModal(); return; }
     if (action === 'open-wish-item') {
       const item = findWishItem(button.dataset.id || '');
-      if (!item) { setStatus('这个许愿项已经不在许愿箱里了。', true); return; }
+      if (!item) { setStatus('这个许愿项已经不在许愿收藏柜里了。', true); return; }
       const current = project();
       if (wishEdit && wishEdit.itemId !== item.id) commitWishEdit({ silent: true });
       closeModal();
       if (wishEdit?.itemId === item.id) {
+        stageMode = 'real';
         activeTab = 'code';
         renderInspector();
         focusWishEditor();
@@ -3342,6 +3981,10 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
       }
       wishEdit = { itemId: item.id, name: item.name, beforeCss: current.customCss, beforeItemCode: item.code };
       current.customCss = String(item.code || '').slice(0, MAX_CUSTOM_CSS);
+      pendingCodeDraft = null;
+      tempStageCss = '';
+      tempStageMeta = { name: '', summary: '', prompt: '', source: '' };
+      stageMode = 'real';
       save();
       activeTab = 'code';
       renderAll();
@@ -3355,7 +3998,7 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     if (action === 'archive-wish-box') {
       const current = project();
       const box = current.wishBox;
-      if (!box.items.length) { setStatus('许愿箱还是空的；先同意一份 AI 草稿放进许愿箱，再点“存档”。', true); return; }
+      if (!box.items.length) { setStatus('许愿收藏柜还是空的；先同意一份 AI 草稿放进许愿收藏柜，再点“存档”。', true); return; }
       const archive = { id: makeId(), name: `存档 ${box.archives.length + 1}`, createdAt: Date.now(), items: box.items.map((item) => ({ ...item })) };
       box.archives.unshift(archive);
       current.wishBox = normalizeWishBox(box);
@@ -3378,7 +4021,7 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
       save();
       modalState = { kind: 'wish-trash' };
       renderModal();
-      setStatus(`已把许愿项「${item.name}」恢复到许愿箱。`);
+      setStatus(`已把许愿项「${item.name}」恢复到许愿收藏柜。`);
       return;
     }
     if (action === 'restore-all-wishes') {
@@ -3392,14 +4035,14 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
       save();
       modalState = { kind: 'wishbox' };
       renderModal();
-      setStatus(`已恢复 ${restored.length} 项删除的许愿项到许愿箱。`);
+      setStatus(`已恢复 ${restored.length} 项删除的许愿项到许愿收藏柜。`);
       return;
     }
     if (action === 'wish-actions') { modalState = { kind: 'wish-actions', id: button.dataset.id || '' }; renderModal(); return; }
     if (action === 'wish-rename-open') { modalState = { kind: 'wish-rename', id: button.dataset.id || '' }; renderModal(); return; }
     if (action === 'wish-rename-save') {
       const item = findWishItem(button.dataset.id || '');
-      if (!item) { setStatus('这个许愿项已经不在许愿箱里了。', true); return; }
+      if (!item) { setStatus('这个许愿项已经不在许愿收藏柜里了。', true); return; }
       const input = root?.querySelector('[data-ve-wish-rename-input]');
       const name = String(input?.value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || item.name;
       item.name = name;
@@ -3413,7 +4056,7 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     if (action === 'wish-delete') {
       const current = project();
       const index = current.wishBox.items.findIndex((item) => item.id === String(button.dataset.id || ''));
-      if (index < 0) { setStatus('这个许愿项已经不在许愿箱里了。', true); return; }
+      if (index < 0) { setStatus('这个许愿项已经不在许愿收藏柜里了。', true); return; }
       const [item] = current.wishBox.items.splice(index, 1);
       current.wishBox.deleted.unshift({ ...item, deletedAt: Date.now() });
       current.wishBox = normalizeWishBox(current.wishBox);
@@ -3423,7 +4066,7 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
       modalState = { kind: 'wishbox' };
       renderModal();
       if (wasEditing) renderAll();
-      setStatus(`已把许愿项「${item.name}」移到垃圾桶；可在许愿箱点“恢复删除”找回。`);
+      setStatus(`已把许愿项「${item.name}」移到垃圾桶；可在许愿收藏柜点“恢复删除”找回。`);
       return;
     }
     if (action === 'open-archive') { modalState = { kind: 'archive-detail', id: button.dataset.id || '' }; renderModal(); return; }
@@ -3521,6 +4164,55 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     if (action === 'accept-code-draft') return acceptCodeDraft();
     if (action === 'discard-code-draft') return discardCodeDraft();
     if (action === 'open-code-draft') { activeTab = 'code'; renderInspector(); return; }
+    if (action === 'show-temp-stage') { setStageMode('temp'); return; }
+    if (action === 'toggle-temp-panel') { tempStagePanelOpen = !tempStagePanelOpen; syncStageUI(); return; }
+    if (action === 'accept-temp-stage') return acceptTempStage();
+    if (action === 'clear-temp-stage') { clearTempStage({ returnToReal: false, silent: true }); save(); renderAll(); setStatus('已清空临时展示台；可以继续粘贴新的 CSS 试写。'); return; }
+    if (action === 'refresh-temp-preview') { updatePreview(); setStatus('已刷新临时展示台预览；真实预览和 CSS 代码区保持不变。'); return; }
+    if (action === 'send-ref-to-temp') { sendRefToTemp(button.dataset.selector || '', button.dataset.label || ''); return; }
+    if (action === 'send-chat-code-temp') {
+      const index = Number.parseInt(button.dataset.turnIndex, 10);
+      const turn = chatTurns[index];
+      const code = turn ? (turn.code || turn.template || '') : '';
+      if (!code) { setStatus('这条回复里没有可送到临时展示台的 CSS 代码。', true); return; }
+      sendCodeToTemp(code, '', { name: autoWishName({ summary: turn.text || '' }, turn.text || ''), summary: turn.text ? `从许愿台送来的样式：${turn.text.slice(0, 120)}` : '从许愿台送来的样式，满意后点“放进许愿收藏柜”。', source: 'chat' });
+      return;
+    }
+    if (action === 'new-plugin') { pluginEditing = { id: '', name: '', type: 'js', description: '', code: '', config: '{}' }; previewPlugin = null; pluginPageNotice = ''; renderInspector(); return; }
+    if (action === 'import-plugin') { root.querySelector('[data-ve="plugin-file"]').click(); return; }
+    if (action === 'edit-plugin') {
+      const plugin = normalizePlugins(project().plugins).find((item) => item.id === String(button.dataset.id || ''));
+      if (!plugin) { setStatus('这个插件已经不在插件列表里了。', true); return; }
+      pluginEditing = { id: plugin.id, name: plugin.name, type: plugin.type, description: plugin.description, code: plugin.code, config: JSON.stringify(plugin.config || {}, null, 2) };
+      previewPlugin = null;
+      pluginPageNotice = '';
+      renderInspector();
+      return;
+    }
+    if (action === 'save-plugin-editor') return savePluginEditor();
+    if (action === 'try-plugin-editor') return tryPluginEditor();
+    if (action === 'cancel-plugin-editor') { pluginEditing = null; previewPlugin = null; pendingPluginDraft = null; pluginPageNotice = ''; updatePreview(); renderInspector(); setStatus('已取消编辑插件；已保存的插件列表不变。'); return; }
+    if (action === 'try-plugin-draft') { if (pendingPluginDraft) tryPluginDraft(pendingPluginDraft); return; }
+    if (action === 'accept-plugin-draft') { if (pendingPluginDraft) acceptPluginDraft(pendingPluginDraft); return; }
+    if (action === 'discard-plugin-draft') return discardPluginDraft();
+    if (action === 'try-plugin-tutorial') return addPluginFromTutorial(button.dataset.tutorialId || '', { tryOnly: true });
+    if (action === 'add-plugin-tutorial') return addPluginFromTutorial(button.dataset.tutorialId || '', { tryOnly: false });
+    if (action === 'export-plugin') return exportPluginById(button.dataset.id || '');
+    if (action === 'delete-plugin') {
+      const current = project();
+      const index = current.plugins.findIndex((item) => item.id === String(button.dataset.id || ''));
+      if (index < 0) { setStatus('这个插件已经不在插件列表里了。', true); return; }
+      const [removed] = current.plugins.splice(index, 1);
+      current.plugins = normalizePlugins(current.plugins);
+      if (pluginEditing?.id === removed.id) pluginEditing = null;
+      if (previewPlugin?.id === removed.id || previewPlugin?.id === `preview-${removed.id}`) previewPlugin = null;
+      pluginPageNotice = `已删除插件「${removed.name}」；它的效果已从预览清理。`;
+      save();
+      renderAll();
+      updatePreview();
+      setStatus(`已删除插件「${removed.name}」，预览已恢复。`);
+      return;
+    }
     if (action === 'add-image-url') return void addRemoteImageFromEditor();
     if (action === 'select-component') return selectComponent(button.dataset.veId);
     if (action === 'add-target') return addTarget(button.dataset.veTargetId);
@@ -3551,6 +4243,19 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
 
   function handleInput(event) {
     const target = event.target;
+    if (target.matches('[data-ve-temp-code]')) {
+      tempStageCss = String(target.value || '').slice(0, MAX_CUSTOM_CSS);
+      if (pendingCodeDraft?.hasCss) pendingCodeDraft.customCss = tempStageCss;
+      const count = root?.querySelector('[data-ve-temp-count]');
+      if (count) count.textContent = `${tempStageCss.length.toLocaleString()} 字`;
+      updatePreview();
+      return;
+    }
+    if (target.matches('[data-ve-plugin-editor]')) {
+      if (!pluginEditing) pluginEditing = { id: '', name: '', type: 'js', description: '', code: '', config: '{}' };
+      pluginEditing[target.dataset.vePluginEditor] = String(target.value || '');
+      return;
+    }
     if (target.matches('[data-ve-code-search]')) { cssSearchQuery = target.value; codeSearchOffset = 0; return; }
     if (target.matches('[data-ve-css-search]')) { cssSearchQuery = target.value; cssSearchIndex = 0; refreshCssSearchSummary(); return; }
     if (target.matches('[data-ve-css-selector]')) { cssInsertSelector = target.value; return; }
@@ -3585,6 +4290,23 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
 
   function handleChange(event) {
     const target = event.target;
+    if (target.matches('[data-ve-plugin-toggle]')) {
+      const current = project();
+      const plugin = current.plugins.find((item) => item.id === String(target.dataset.vePluginToggle || ''));
+      if (!plugin) return;
+      plugin.enabled = !!target.checked;
+      pluginPageNotice = plugin.enabled ? `已启用插件「${plugin.name}」；它只在当前工作台预览里临时生效。` : `已停用插件「${plugin.name}」；它的效果已从预览清理，代码仍然保留。`;
+      save();
+      renderAll();
+      updatePreview();
+      setStatus(pluginPageNotice);
+      return;
+    }
+    if (target.matches('[data-ve-plugin-editor="type"]')) {
+      if (!pluginEditing) pluginEditing = { id: '', name: '', type: 'js', description: '', code: '', config: '{}' };
+      pluginEditing.type = ['js', 'json', 'css'].includes(target.value) ? target.value : 'js';
+      return;
+    }
     if (target.matches('[data-ve-component-setting]')) { updateComponentSetting(target.dataset.veComponentSetting, target.value); return; }
     if (target.matches('[data-ve-field="projectName"]')) { project().name = String(target.value || '').trim().slice(0, 80) || '我的美化项目'; save(); }
     if (target.matches('[data-ve-field="componentName"]')) { const component = selectedComponent(); if (component) { component.name = String(target.value || '').trim().slice(0, 80) || '未命名内容'; save(); renderAll(); } }
@@ -3626,12 +4348,14 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
 
   function handleSubmit(event) {
     if (event.target.matches('[data-ve="assistant-form"]')) void submitAssistant(event);
+    else if (event.target.matches('[data-ve="plugin-form"]')) void submitPluginWorkshop(event);
   }
 
   async function handleFileChange(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (event.target.matches('[data-ve="import-css-file"]')) { await importCodeFile(file, 'customCss'); return; }
+    if (event.target.matches('[data-ve="plugin-file"]')) { await importPluginFile(file); return; }
     if (event.target.matches('[data-ve="decoration-file"]')) { await addDecorationFromFile(file); return; }
     await importProject(file);
   }
@@ -3639,7 +4363,9 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
   function open() {
     if (isDestroyed || root) return;
     requestSeq += 1;
-    ensureProject(settings());
+    const current = ensureProject(settings());
+    chatTurns = normalizeChatTurns(current.wishChat, MAX_CHAT_TURNS);
+    pluginChatTurns = normalizeChatTurns(current.pluginChat, MAX_PLUGIN_CHAT_TURNS);
     save();
     root = makeRoot();
     document.body.appendChild(root);
@@ -3656,6 +4382,7 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     root.querySelector('[data-ve="import-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="decoration-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="import-css-file"]').addEventListener('change', handleFileChange);
+    root.querySelector('[data-ve="plugin-file"]').addEventListener('change', handleFileChange);
     const workspace = root.querySelector('.cue-ve-workspace');
     root._veWorkspaceHandler = handleWorkspaceScroll;
     workspace.addEventListener('scroll', handleWorkspaceScroll, { passive: true });
@@ -3668,6 +4395,17 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     wishEdit = null;
     chatResizeDrag = null;
     suppressWishClickUntil = 0;
+    stageMode = 'real';
+    tempStageCss = '';
+    tempStageMeta = { name: '', summary: '', prompt: '', source: '' };
+    tempStagePanelOpen = true;
+    pendingCodeDraft = null;
+    pendingPluginDraft = null;
+    previewPlugin = null;
+    pluginEditing = null;
+    pluginPageNotice = '';
+    pluginTutorialOpen = '';
+    pluginStatuses.clear();
     clearLongPress();
     const onResize = () => syncWorkspaceState();
     root._veResizeHandler = onResize;
@@ -3694,11 +4432,18 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
 
   function close() {
     requestSeq += 1;
+    // 在途请求被关闭丢弃时，把还没等到回复的那条用户消息也撤回，避免重开后留下悬空的提问。
+    if (isRequesting && chatTurns.length && chatTurns[chatTurns.length - 1].role === 'user') chatTurns = chatTurns.slice(0, -1);
+    if (isPluginRequesting && pluginChatTurns.length && pluginChatTurns[pluginChatTurns.length - 1].role === 'user') pluginChatTurns = pluginChatTurns.slice(0, -1);
+    if (root) save();
     sitePreview?.close();
     requestController?.abort();
     requestController = null;
+    pluginRequestController?.abort();
+    pluginRequestController = null;
     isRequesting = false;
-    if (!root) { apiKey = ''; pendingSuggestion = null; pendingCodeDraft = null; chatTurns = []; return; }
+    isPluginRequesting = false;
+    if (!root) { apiKey = ''; pendingSuggestion = null; pendingCodeDraft = null; chatTurns = []; pluginChatTurns = []; return; }
     const onResize = root._veResizeHandler;
     if (onResize) {
       window.removeEventListener('resize', onResize);
@@ -3729,11 +4474,20 @@ user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、Silly
     pendingSuggestion = null;
     pendingCodeDraft = null;
     chatTurns = [];
+    pluginChatTurns = [];
     modalState = null;
     recentPicks = [];
     wishEdit = null;
     chatResizeDrag = null;
     suppressWishClickUntil = 0;
+    stageMode = 'real';
+    tempStageCss = '';
+    tempStageMeta = { name: '', summary: '', prompt: '', source: '' };
+    pendingPluginDraft = null;
+    previewPlugin = null;
+    pluginEditing = null;
+    pluginPageNotice = '';
+    pluginStatuses.clear();
     clearLongPress();
   }
 

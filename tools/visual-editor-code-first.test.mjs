@@ -9,8 +9,8 @@ const preview = read('site-preview.js');
 const styles = read('style.css');
 const manifest = JSON.parse(read('manifest.json'));
 
-test('version is 0.4.0-local.21', () => {
-  assert.equal(manifest.version, '0.4.0-local.21');
+test('version is 0.4.0-local.22', () => {
+  assert.equal(manifest.version, '0.4.0-local.22');
 });
 
 test('main editor is code-first and contains no fabricated iframe preview flow', () => {
@@ -67,12 +67,16 @@ test('editor routes picking, device layout, AI context and version to the real p
   assert.match(read('index.js'), /location\.hash === '#cue-st-preview'/);
 });
 
-test('CSS preview reads pending drafts without committing them', () => {
-  assert.match(editor, /getCss: \(\) => fullCss\(\{ usePending: true \}\)/);
+test('CSS preview keeps AI drafts in the temporary stage and never commits them to the real preview', () => {
+  assert.match(editor, /getCss: \(\) => previewCss\(\)/);
+  assert.match(editor, /function tempPreviewCss\(\) \{[\s\S]*?return \[generateCss\(\), tempStageCss\]/);
+  assert.match(editor, /function previewCss\(\) \{\n    return stageMode === 'temp' \? tempPreviewCss\(\) : fullCss\(\{ usePending: false \}\);/);
+  assert.match(editor, /function fullCss\(\{ usePending = false, imageSources = null, includeWishes = false \} = \{\}\) \{[\s\S]*?const parts = \[generateCss\(\{ usePending, imageSources \}\), current\.customCss\];/);
   assert.match(editor, /pendingCodeDraft\.customCss/);
   assert.match(editor, /data-ve-action="accept-code-draft"/);
   assert.match(editor, /data-ve-action="discard-code-draft"/);
-  assert.match(editor, /function acceptCodeDraft\(\)[\s\S]*?save\(\)/);
+  assert.match(editor, /function acceptCodeDraft\(\) \{[\s\S]*?acceptTempStage\(\);/);
+  assert.doesNotMatch(editor, /getCss: \(\) => fullCss\(\{ usePending: true \}\)/);
 });
 
 test('AI uses workbench CSS and live-host context, and only generates CSS', () => {
@@ -95,7 +99,7 @@ test('global CSS remains a local-file flow and preview is cleaned up on close', 
 
 test('mobile opens on the wish chat page and keeps responsive editor layouts', () => {
   assert.match(editor, /mobileView = 'edit';\n    activeTab = 'assistant';\n    tabletPanelOpen = false/);
-  assert.match(editor, /data-ve-mobile-view="edit" aria-pressed="true"><span>AI 许愿<\/span><small>说想法 · 代码可改<\/small>/);
+  assert.match(editor, /data-ve-mobile-view="edit" aria-pressed="true"><span>许愿台<\/span><small>说想法 · 代码可改<\/small>/);
   assert.match(editor, /function workbenchMode\(\) \{\n    \/\/ 工作台排版只看当前窗口尺寸/);
   assert.doesNotMatch(editor, /device === 'mobile'/);
   assert.doesNotMatch(editor, /if \(project\(\)\.device === 'mobile'\) mobileView = 'edit';/);
@@ -107,7 +111,8 @@ test('mobile opens on the wish chat page and keeps responsive editor layouts', (
 
 test('wish chat is the default main entry while the code editor stays available', () => {
   assert.match(editor, /let activeTab = 'assistant';/);
-  assert.match(editor, /data-ve-tab="assistant" class="cue-ve-tab-wish">AI 许愿<\/button>/);
+  assert.match(editor, /data-ve-tab="assistant" class="cue-ve-tab-wish">许愿台<\/button>/);
+  assert.match(editor, /data-ve-tab="plugins">插件<\/button>/);
   assert.match(editor, /<button type="button" role="tab" data-ve-tab="code">CSS 代码<\/button>/);
   assert.doesNotMatch(editor, /对 AI 许愿 · 说出想法就能改/);
   assert.doesNotMatch(editor, /cue-ve-assistant-intro/);
@@ -116,11 +121,11 @@ test('wish chat is the default main entry while the code editor stays available'
   assert.match(editor, /const WISH_EXAMPLES = \[/);
   assert.match(editor, /data-ve-wish="\$\{escapeHTML\(item\)\}"/);
   assert.doesNotMatch(editor, /许愿并生成代码/);
-  assert.match(editor, /data-ve-action="open-wish-box">许愿箱/);
+  assert.match(editor, /data-ve-action="open-wish-box">许愿收藏柜/);
   assert.match(editor, /class="cue-ve-button cue-ve-wish-chat-button"/);
   assert.match(editor, /class="cue-ve-wish-window" data-ve-wish-window/);
   assert.match(editor, /data-ve-chat-resize/);
-  assert.match(editor, /data-ve-action="open-code-draft">去代码页检查<\/button>/);
+  assert.match(editor, /data-ve-action="show-temp-stage">看临时展示台<\/button>/);
   assert.match(editor, /if \(activeTab === 'assistant'\) renderAssistant\(\);/);
   assert.match(editor, /mobileView = 'edit';\n    activeTab = 'assistant';/);
   assert.match(styles, /\.cue-ve-inspector\.is-wish \{ display: flex; flex-direction: column; overflow: hidden; \}/);

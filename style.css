@@ -1440,7 +1440,7 @@
   .cue-ve-app[data-workbench="mobile"] .cue-ve-code-tabs button { min-height: 44px; }
 }
 
-/* AI 许愿主入口：中间内容独立滚动，输入框固定在面板底部 */
+/* 许愿台主入口：中间内容独立滚动，输入框固定在面板底部 */
 .cue-ve-tabs .cue-ve-tab-wish { color: #234d7c; font-weight: 800; }
 .cue-ve-tabs .cue-ve-tab-wish.is-active { color: #fff; background: #2f6aa6; }
 .cue-ve-inspector.is-wish { display: flex; flex-direction: column; overflow: hidden; }
@@ -1742,7 +1742,7 @@
 .cue-ve-target-ask-button:hover, .cue-ve-target-ask-button:focus-visible { background: #d5e8ff; }
 .cue-ve-app[data-workbench="mobile"] .cue-ve-target-ask-button { min-width: 54px; min-height: 44px; }
 
-/* 0.4.0-local.21：大聊天窗口、右下角拖拽调高、许愿箱/聊天双按钮、许愿箱与存档、固定署名 */
+/* 0.4.0-local.22：大聊天窗口、右下角拖拽调高、许愿收藏柜/聊天双按钮、许愿收藏柜与存档、固定署名 */
 .cue-ve-wish-window { position: relative; display: flex; flex: 0 0 auto; flex-direction: column; min-height: 180px; max-height: 900px; overflow: hidden; background: #f7f8fa; border: 1px solid #d7dfea; border-radius: 10px; }
 .cue-ve-wish-window.is-resizing { border-color: #6f9dcc; box-shadow: 0 0 0 2px rgba(63, 111, 165, 0.18); }
 .cue-ve-wish-window .cue-ve-chat-log { flex: 1 1 auto; min-height: 0; max-height: none; padding: 0.55rem 0.55rem 2.45rem; overflow: auto; background: transparent; border: 0; border-radius: 0; }
@@ -1824,3 +1824,122 @@
   .cue-ve-author-signature .cue-ve-button { justify-self: stretch; min-height: 42px; }
   .cue-ve-wish-rename-modal, .cue-ve-archive-rename-modal { width: 100vw; }
 }
+
+/* 0.4.0-local.22：许愿台 / 许愿收藏柜改名、三层预览（真实预览 / 临时展示台）、插件页与插件工坊、手机第 4 个入口 */
+.cue-ve-canvas-toolbar { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title stage devices" "actions actions coverage"; }
+.cue-ve-stage-switch { grid-area: stage; display: flex; flex: none; gap: 0.15rem; padding: 0.18rem; background: #e7ebf1; border: 1px solid #d5dde8; border-radius: 8px; }
+.cue-ve-stage-switch button { min-height: 30px; padding: 0.25rem 0.55rem; color: #4d5d70; background: transparent; border: 0; border-radius: 6px; font-size: 0.7rem; font-weight: 650; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+.cue-ve-stage-switch button.is-active { color: #fff; background: #355f8d; box-shadow: 0 1px 3px rgba(20, 35, 55, 0.2); font-weight: 800; }
+.cue-ve-stage-switch button[data-ve-stage="temp"].is-active { color: #4a2c00; background: #ffcf7d; }
+.cue-ve-app[data-stage="temp"] .cue-ve-live-stage { box-shadow: inset 0 0 0 2px #e2a347; }
+.cue-ve-stage-badge { position: absolute; left: 0.55rem; top: 0.45rem; z-index: 10; max-width: calc(100% - 1.1rem); padding: 0.24rem 0.55rem; overflow: hidden; color: #4a2c00; background: #ffd68e; border: 1px solid #d99a36; border-radius: 999px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); font-size: 0.66rem; font-weight: 800; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.cue-ve-stage-badge[hidden] { display: none !important; }
+.cue-ve-temp-panel { position: absolute; left: 0.6rem; top: 2.45rem; z-index: 9; display: grid; gap: 0.45rem; width: min(460px, calc(100% - 1.2rem)); max-height: calc(100% - 3.1rem); padding: 0.6rem; overflow: auto; color: #3c2b11; background: #fffaf0; border: 1px solid #dfab50; border-radius: 12px; box-shadow: 0 12px 32px rgba(20, 22, 28, 0.38); font-size: 0.72rem; line-height: 1.5; pointer-events: auto; overscroll-behavior: contain; }
+.cue-ve-temp-panel[hidden] { display: none !important; }
+.cue-ve-temp-head { display: flex; align-items: center; gap: 0.4rem; }
+.cue-ve-temp-head > div { display: grid; flex: 1; gap: 0.05rem; min-width: 0; }
+.cue-ve-temp-head strong { color: #5a3500; font-size: 0.82rem; }
+.cue-ve-temp-head small { overflow: hidden; color: #7a5a2b; font-size: 0.66rem; text-overflow: ellipsis; white-space: nowrap; }
+.cue-ve-temp-head > span { flex: none; color: #8a642c; font-size: 0.64rem; font-variant-numeric: tabular-nums; }
+.cue-ve-temp-panel [data-ve-temp-panel-body] { display: grid; gap: 0.4rem; }
+.cue-ve-temp-panel [data-ve-temp-panel-body][hidden] { display: none !important; }
+.cue-ve-temp-summary { margin: 0; color: #5b4523; font-size: 0.69rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-temp-panel textarea[data-ve-temp-code] { box-sizing: border-box; width: 100%; min-height: 112px; max-height: 230px; padding: 0.5rem; color: #10243a; background: #ffffff; border: 1px solid #c9b48d; border-radius: 8px; font: 0.71rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; white-space: pre; tab-size: 2; resize: vertical; }
+.cue-ve-temp-actions { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.75fr); gap: 0.35rem; }
+.cue-ve-temp-actions .cue-ve-button { width: 100%; min-height: 36px; padding: 0.3rem 0.4rem; font-size: 0.68rem; }
+.cue-ve-temp-actions .cue-ve-button:not(.cue-ve-button-secondary) { color: #4a2c00; background: #ffcf7d; border-color: #d99a36; font-weight: 800; }
+.cue-ve-temp-note { margin: 0; padding: 0.38rem 0.45rem; color: #6d5327; background: #fff3d8; border: 1px solid #ecd19c; border-radius: 7px; font-size: 0.65rem; line-height: 1.5; }
+
+.cue-ve-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
+.cue-ve-tabs button { min-width: 0; padding-inline: 0.2rem; font-size: 0.7rem; line-height: 1.25; overflow-wrap: anywhere; }
+
+.cue-ve-plugins { display: grid; gap: 0.65rem; min-width: 0; max-width: 100%; }
+.cue-ve-plugins-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.cue-ve-plugins-heading strong { color: #1d344e; font-size: 0.95rem; }
+.cue-ve-plugins-heading span { color: #64758a; font-size: 0.68rem; }
+.cue-ve-plugin-trust { margin: 0; padding: 0.5rem 0.55rem; color: #5d3f08; background: #fff7e3; border: 1px solid #e8c986; border-left: 4px solid #d69a2d; border-radius: 9px; font-size: 0.68rem; line-height: 1.55; overflow-wrap: anywhere; }
+.cue-ve-plugin-notice { margin: 0; padding: 0.48rem 0.55rem; color: #1c4a39; background: #eef9f2; border: 1px solid #b9dec8; border-radius: 9px; font-size: 0.69rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-plugin-toolbar { display: flex; flex-wrap: wrap; gap: 0.38rem; }
+.cue-ve-plugin-toolbar .cue-ve-button { flex: 1 1 7.5rem; min-height: 38px; padding: 0.32rem 0.45rem; font-size: 0.69rem; line-height: 1.35; }
+.cue-ve-plugin-editor, .cue-ve-plugin-draft { display: grid; gap: 0.35rem; padding: 0.55rem; background: #f5f9ff; border: 1px solid #c6d9ee; border-radius: 10px; min-width: 0; max-width: 100%; }
+.cue-ve-plugin-editor h3, .cue-ve-plugin-draft h3 { margin: 0; color: #1e4268; font-size: 0.84rem; }
+.cue-ve-plugin-editor .cue-ve-field { margin: 0.15rem 0; }
+.cue-ve-plugin-editor textarea { box-sizing: border-box; width: 100%; font: 0.7rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; white-space: pre; tab-size: 2; }
+.cue-ve-plugin-editor-actions, .cue-ve-plugin-draft > div { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.cue-ve-plugin-editor-actions .cue-ve-button, .cue-ve-plugin-draft .cue-ve-button { flex: 1 1 6.5rem; min-height: 36px; padding: 0.3rem 0.4rem; font-size: 0.69rem; }
+.cue-ve-plugin-draft { background: #fff9ec; border-color: #e6c983; }
+.cue-ve-plugin-draft h3 { color: #5b3d08; }
+.cue-ve-plugin-draft p { margin: 0; color: #5d4a25; font-size: 0.69rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-plugin-draft .cue-ve-code-block { max-height: 220px; }
+.cue-ve-plugin-list { display: grid; gap: 0.45rem; }
+.cue-ve-plugin-card { display: grid; gap: 0.4rem; padding: 0.55rem; background: #ffffff; border: 1px solid #ccdbec; border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 35, 60, 0.05); min-width: 0; max-width: 100%; }
+.cue-ve-plugin-card.is-disabled { background: #f4f6f9; opacity: 0.82; }
+.cue-ve-plugin-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.45rem; }
+.cue-ve-plugin-card header > div { display: grid; gap: 0.1rem; min-width: 0; }
+.cue-ve-plugin-card header strong { color: #1b3a5b; font-size: 0.8rem; line-height: 1.35; overflow-wrap: anywhere; }
+.cue-ve-plugin-card header small { color: #5c6e83; font-size: 0.65rem; line-height: 1.4; overflow-wrap: anywhere; }
+.cue-ve-plugin-status { flex: none; padding: 0.1rem 0.4rem; color: #546478; background: #eef3f9; border: 1px solid #d5e0ec; border-radius: 999px; font-size: 0.62rem; font-weight: 700; white-space: nowrap; }
+.cue-ve-plugin-status[data-state="running"] { color: #145a3a; background: #dcf5e7; border-color: #a7dcc0; }
+.cue-ve-plugin-status[data-state="error"] { max-width: 55%; overflow: hidden; color: #8c2525; background: #fde7e7; border-color: #eab3b3; text-overflow: ellipsis; }
+.cue-ve-plugin-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.cue-ve-plugin-toggle { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 32px; padding: 0.15rem 0.4rem; color: #2c4b6d; background: #f1f7fe; border: 1px solid #c5d9ee; border-radius: 7px; font-size: 0.68rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.cue-ve-plugin-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #3b78b8; }
+.cue-ve-plugin-card details { min-width: 0; }
+.cue-ve-plugin-card details summary { min-height: 32px; padding: 0.25rem 0; color: #315a86; font-size: 0.68rem; font-weight: 700; cursor: pointer; }
+.cue-ve-plugin-card .cue-ve-code-block { max-height: 220px; margin-top: 0.25rem; }
+.cue-ve-plugin-workshop { display: grid; gap: 0.4rem; padding: 0.55rem; background: #f7fbff; border: 1px solid #c9dbef; border-radius: 10px; min-width: 0; max-width: 100%; }
+.cue-ve-plugin-workshop h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; margin: 0; color: #1d3e63; font-size: 0.84rem; }
+.cue-ve-plugin-workshop h3 small { color: #61758c; font-size: 0.64rem; font-weight: 400; }
+.cue-ve-plugin-workshop-note { margin: 0; color: #51657c; font-size: 0.67rem; line-height: 1.5; }
+.cue-ve-shared-memory { display: flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; padding: 0.42rem 0.45rem; background: #f0f7ee; border: 1px solid #c3dfc0; border-radius: 8px; }
+.cue-ve-shared-memory strong { flex: 1 1 100%; color: #2d5b33; font-size: 0.67rem; }
+.cue-ve-shared-memory small { color: #5e7760; font-size: 0.64rem; line-height: 1.45; }
+.cue-ve-memory-chip { display: inline-block; max-width: 100%; padding: 0.12rem 0.42rem; color: #234b29; background: #ffffff; border: 1px solid #b9d8b6; border-radius: 999px; font-size: 0.64rem; line-height: 1.45; overflow-wrap: anywhere; }
+.cue-ve-plugin-chat-log { display: flex; flex-direction: column; gap: 0.4rem; min-height: 100px; max-height: min(40vh, 340px); padding: 0.45rem; overflow: auto; background: #ffffff; border: 1px solid #dbe4ee; border-radius: 8px; }
+.cue-ve-plugin-workshop .cue-ve-chat-form textarea { box-sizing: border-box; width: 100%; min-height: 70px; }
+.cue-ve-plugin-workshop .cue-ve-wish-actions { margin-top: 0.1rem; }
+.cue-ve-plugin-workshop .cue-ve-wish-actions button { min-height: 40px; font-size: 0.74rem; }
+.cue-ve-plugin-tutorials { display: grid; gap: 0.4rem; min-width: 0; max-width: 100%; }
+.cue-ve-plugin-tutorials > h3 { margin: 0.2rem 0 0; color: #213b58; font-size: 0.82rem; }
+.cue-ve-plugin-tutorial { padding: 0.45rem 0.5rem; background: #ffffff; border: 1px solid #d3deeb; border-radius: 9px; min-width: 0; max-width: 100%; }
+.cue-ve-plugin-tutorial > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; min-height: 34px; color: #1e4268; cursor: pointer; }
+.cue-ve-plugin-tutorial > summary strong { font-size: 0.75rem; line-height: 1.35; overflow-wrap: anywhere; }
+.cue-ve-plugin-tutorial > summary small { flex: none; color: #5b6f86; font-size: 0.62rem; }
+.cue-ve-plugin-tutorial > p { margin: 0.25rem 0; color: #43576d; font-size: 0.68rem; line-height: 1.55; overflow-wrap: anywhere; }
+.cue-ve-plugin-tutorial > ol { margin: 0.2rem 0 0.35rem; padding-left: 1.15rem; color: #3e5268; font-size: 0.67rem; line-height: 1.6; }
+.cue-ve-plugin-tutorial .cue-ve-code-block { max-height: 230px; margin: 0.3rem 0; }
+.cue-ve-plugin-tutorial-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.cue-ve-plugin-tutorial-actions .cue-ve-button { flex: 1 1 6.5rem; min-height: 36px; padding: 0.28rem 0.4rem; font-size: 0.66rem; }
+.cue-ve-plugin-tutorial-note { color: #6b5a35 !important; font-size: 0.65rem !important; }
+
+@media (max-width: 760px) {
+  .cue-ve-stage-switch button { min-height: 38px; padding-inline: 0.45rem; font-size: 0.66rem; }
+  .cue-ve-temp-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cue-ve-temp-actions .cue-ve-button:first-child { grid-column: 1 / -1; }
+  .cue-ve-temp-actions .cue-ve-button { min-height: 42px; font-size: 0.7rem; }
+  .cue-ve-plugin-toolbar .cue-ve-button,
+  .cue-ve-plugin-editor-actions .cue-ve-button,
+  .cue-ve-plugin-draft .cue-ve-button,
+  .cue-ve-plugin-tutorial-actions .cue-ve-button { min-height: 42px; font-size: 0.7rem; }
+  .cue-ve-plugin-toggle { min-height: 40px; }
+  .cue-ve-plugin-card-actions .cue-ve-mini-button { min-height: 38px; }
+  .cue-ve-plugin-tutorial > summary { min-height: 42px; }
+  .cue-ve-plugin-workshop .cue-ve-wish-actions button { min-height: 46px; }
+}
+.cue-ve-app[data-workbench="mobile"] .cue-ve-canvas-toolbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title devices" "stage stage" "actions actions" "coverage coverage"; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-stage-switch { justify-self: stretch; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-stage-switch button { flex: 1; min-height: 38px; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-temp-panel { left: 0.35rem; right: 0.35rem; top: auto; bottom: 2.65rem; width: auto; max-height: 46vh; padding: 0.5rem; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-temp-panel textarea[data-ve-temp-code] { min-height: 92px; max-height: 130px; font-size: 0.68rem; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-stage-badge { left: 0.4rem; top: 0.4rem; max-width: calc(100% - 0.8rem); font-size: 0.62rem; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0.28rem; gap: 0.05rem; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-tabs button { min-height: 44px; padding: 0.2rem 0.12rem; font-size: 0.64rem; line-height: 1.2; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-mobile-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-mobile-nav button span { font-size: 0.78rem; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-mobile-nav button small { font-size: 0.56rem; line-height: 1.2; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-plugins { gap: 0.55rem; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-plugin-editor textarea,
+.cue-ve-app[data-workbench="mobile"] .cue-ve-temp-panel textarea { font-size: 16px; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-plugin-chat-log { max-height: 38vh; }
+  .cue-ve-app[data-workbench="mobile"] .cue-ve-plugin-card header { flex-wrap: wrap; }
+  .cue-ve-app[data-workbench="mobile"] .cue-ve-plugin-status[data-state="error"] { max-width: 100%; }

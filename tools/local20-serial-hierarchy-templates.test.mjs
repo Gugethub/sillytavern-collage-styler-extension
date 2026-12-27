@@ -14,7 +14,7 @@ const { TARGETS, TARGET_COUNT, parseTargetSerial, targetBySerial, TARGET_BY_SERI
 const { NEWBIE_TEMPLATES, NEWBIE_TEMPLATE_COUNT, PUBLIC_BUTTERFLY_URL } = await import('../newbie-templates.js');
 
 test('local.20 version and stable serials cover the whole 10463-item catalog', () => {
-  assert.equal(manifest.version, '0.4.0-local.21');
+  assert.equal(manifest.version, '0.4.0-local.22');
   assert.equal(TARGET_COUNT, 10463);
   assert.equal(TARGETS.length, 10463);
   assert.equal(TARGET_BY_SERIAL.size, 10463);

@@ -1,5 +1,6 @@
 import { buildTargetIndex, candidateTargetsForPath, estimateSpecificity } from './style-system.js';
 import { copyTextToClipboard, searchTargets } from './beauty-guide.js';
+import { createPreviewPluginRuntime } from './plugin-system.js';
 
 const PREVIEW_STYLE_ID = 'cue-collage-visual-live-preview-style';
 const OUTLINE_ID = 'cue-ve-live-pick-outline';
@@ -110,7 +111,7 @@ function previewUrl() {
  * iframe 里的顶栏、侧栏、抽屉、弹窗、页面切换都是酒馆原生行为；工作台的 CSS 只注入 iframe 内，
  * 点选、覆盖测量与 CSS 预览也都在 iframe 里进行，不修改主页面和它的 #customCSS。
  */
-export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onAskAi, onCoverage, onStatus, onReturn, onFrameSwipe, onHighlight } = {}) {
+export function createSitePreview({ getRoot, getTargets, getCss, getPlugins, getDevice, getLayout, onChooseTarget, onSendToCode, onAskAi, onCoverage, onStatus, onReturn, onFrameSwipe, onHighlight, onPluginStatus } = {}) {
   let container = null;
   let frame = null;
   let active = false;
@@ -139,6 +140,9 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   const frameListeners = [];
   const mainListeners = [];
   const coverage = new Map();
+  let pluginRuntime = null;
+  let pluginRuntimeDoc = null;
+  let pluginRuntimeWin = null;
 
   function rootElement() {
     return typeof getRoot === 'function' ? getRoot() : null;
@@ -316,6 +320,10 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   function teardownFrame() {
     highlightState = null;
     if (typeof onHighlight === 'function') onHighlight(null);
+    try { pluginRuntime?.dispose(); } catch { /* 预览 iframe 已经销毁时忽略清理失败 */ }
+    pluginRuntime = null;
+    pluginRuntimeDoc = null;
+    pluginRuntimeWin = null;
     for (const entry of frameListeners.splice(0)) {
       try { entry.target.removeEventListener(entry.type, entry.handler, entry.options); } catch { /* iframe 可能已被移除。 */ }
     }
@@ -482,6 +490,23 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       doc.head.appendChild(previewStyle);
     }
     previewStyle.textContent = typeof getCss === 'function' ? getCss() : '';
+    syncPlugins(doc);
+  }
+  function syncPlugins(doc) {
+    const win = doc?.defaultView;
+    if (!doc || !win) return;
+    if (!pluginRuntime || pluginRuntimeDoc !== doc || pluginRuntimeWin !== win) {
+      try { pluginRuntime?.dispose(); } catch { /* 旧文档已不可访问时忽略 */ }
+      pluginRuntime = createPreviewPluginRuntime(win, doc, { onStatus: (status) => { if (typeof onPluginStatus === 'function') onPluginStatus(status); } });
+      pluginRuntimeDoc = doc;
+      pluginRuntimeWin = win;
+    }
+    pluginRuntime.sync(typeof getPlugins === 'function' ? getPlugins() : []);
+  }
+  function refreshPlugins() {
+    if (!active) return;
+    const doc = previewDocument();
+    if (doc) syncPlugins(doc);
   }
 
   function showOutline(element) {
@@ -1261,12 +1286,15 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   function refreshStyles() {
     updateStyle();
   }
+  function refreshPluginsOnly() {
+    refreshPlugins();
+  }
 
   function endPicking() {
     setPicking(false);
   }
 
-  // 用户侧自定义只有 CSS；预览只负责注入 CSS，不再提供用户 JavaScript 执行引擎。
+  // 预览只负责注入工作台 CSS 与受控插件；插件在预览 iframe 内运行，退出工作台即清理。
   function hostVersion() {
     const read = (doc) => doc?.querySelector('#version_display, #version_display_welcome')?.textContent?.trim() || '';
     return read(previewDocument()) || read(document);
@@ -1288,6 +1316,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     open,
     close,
     refreshStyles,
+    refreshPlugins: refreshPluginsOnly,
     refreshCoverage,
     refreshLayout,
     measureCoverage,

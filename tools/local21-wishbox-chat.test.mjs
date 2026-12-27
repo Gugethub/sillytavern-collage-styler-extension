@@ -11,13 +11,13 @@ const manifest = JSON.parse(read('manifest.json'));
 const AUTHOR_BANNER = '/* 该美化使用美化拼贴插件，插件作者：Gugethub/长夜何其多*/';
 
 test('local.21 清单版本、作者与固定署名逐字正确', () => {
-  assert.equal(manifest.version, '0.4.0-local.21');
+  assert.equal(manifest.version, '0.4.0-local.22');
   assert.equal(manifest.author, 'Gugethub');
   assert.ok(editor.includes(`const AUTHOR_BANNER = '${AUTHOR_BANNER}';`), '固定署名必须逐字一致');
   assert.match(editor, /return `\$\{AUTHOR_BANNER\}\$\{css \? `\\n\$\{css\}` : ''\}`;/);
 });
 
-test('AI 许愿页删除旧介绍块，改为大聊天窗口、右下角拖拽角和许愿箱/聊天双按钮', () => {
+test('许愿台页删除旧介绍块，改为大聊天窗口、右下角拖拽角和许愿收藏柜/聊天双按钮', () => {
   assert.doesNotMatch(editor, /cue-ve-assistant-intro/);
   assert.doesNotMatch(editor, /cue-ve-assistant-links/);
   assert.doesNotMatch(styles, /cue-ve-assistant-intro/);
@@ -28,7 +28,7 @@ test('AI 许愿页删除旧介绍块，改为大聊天窗口、右下角拖拽�
   assert.match(editor, /AI 能看到的真实上下文/);
   assert.match(editor, /class="cue-ve-wish-window" data-ve-wish-window style="height:\$\{box\.chatHeight\}px"/);
   assert.match(editor, /class="cue-ve-chat-resize" data-ve-chat-resize aria-label="上下拖动调整聊天窗口高度"/);
-  assert.match(editor, /data-ve-action="open-wish-box">许愿箱 <span class="cue-ve-wish-count">\$\{box\.items\.length\}<\/span><\/button>/);
+  assert.match(editor, /data-ve-action="open-wish-box">许愿收藏柜 <span class="cue-ve-wish-count">\$\{box\.items\.length\}<\/span><\/button>/);
   assert.match(editor, /type="submit" class="cue-ve-button cue-ve-wish-chat-button"/);
   assert.match(styles, /\.cue-ve-wish-window \{ position: relative; display: flex; flex: 0 0 auto; flex-direction: column;/);
   assert.match(styles, /\.cue-ve-wish-window \.cue-ve-chat-log \{[^}]*max-height: none;/);
@@ -101,13 +101,14 @@ test('许愿箱数据结构容错旧项目、限制数量与大小、处理长�
   assert.equal(totalCap.items.length, 2);
 });
 
-test('同意 AI 草稿后自动命名进入许愿箱并写入 CSS 代码区', () => {
+test('同意 AI 草稿后自动命名放进许愿收藏柜，不直接改真实预览和 CSS 代码区', () => {
   assert.match(editor, /"name":"6~18字白话名（例如：磨砂玻璃聊天气泡）"/);
   assert.match(editor, /name: autoWishName\(draft, prompt\),\n          prompt,/);
-  assert.match(editor, /function acceptCodeDraft\(\) \{[\s\S]*?current\.customCss = code;[\s\S]*?savedName = autoWishName\([\s\S]*?current\.wishBox\.items\.unshift\(item\);[\s\S]*?current\.wishBox = normalizeWishBox\(current\.wishBox\);/);
+  assert.match(editor, /function acceptCodeDraft\(\) \{[\s\S]*?setTempStageCss\(pendingCodeDraft\.customCss[\s\S]*?acceptTempStage\(\);/);
+  assert.match(editor, /function acceptTempStage\(\) \{[\s\S]*?savedName = autoWishName\([\s\S]*?current\.wishBox\.items\.unshift\(item\);[\s\S]*?current\.wishBox = normalizeWishBox\(current\.wishBox\);/);
   assert.match(editor, /existing\.name = item\.name;[\s\S]*?existing\.code = code;/);
-  assert.match(editor, /已同意并放进许愿箱「\$\{savedName\}」/);
-  assert.match(editor, /同意并放进许愿箱/);
+  assert.match(editor, /已把临时展示台的样式放进许愿收藏柜「\$\{savedName\}」/);
+  assert.match(editor, /已放进许愿收藏柜「\$\{savedName\}」；真实预览和 CSS 代码区还没有被改动。/);
   assert.match(editor, /查看这份临时 CSS 草稿/);
 });
 
@@ -156,11 +157,11 @@ test('导出完整 CSS 与作品包包含许愿箱，首行固定署名，旧作
   assert.match(editor, /if \(includeWishes\) parts\.push\(wishBoxCss\(current\)\);/);
   assert.match(editor, /downloadFile\(`\$\{safeFilename\(project\(\)\.name\)\}\.css`, css, 'text\/css;charset=utf-8'\);/);
   assert.match(editor, /const css = fullCss\(\{ imageSources: portable\.sources, includeWishes: true \}\);/);
-  assert.match(editor, /wishBox: normalizeWishBox\(current\.wishBox\),\n        exportedCss: fullCss\(\{ imageSources: portable\.sources, includeWishes: true \}\),/);
+  assert.match(editor, /wishBox: normalizeWishBox\(current\.wishBox\),[\s\S]*?exportedCss: fullCss\(\{ imageSources: portable\.sources, includeWishes: true \}\),/);
   assert.match(editor, /\[1, 2, 3, 4, 5, PROJECT_VERSION\]\.includes\(parsed\?\.version\)/);
   assert.match(editor, /current\.wishBox = normalizeWishBox\(incoming\.wishBox\);/);
   assert.match(editor, /data-ve-action="copy-full-css">复制完整 CSS（含署名）<\/button>/);
-  assert.match(editor, /function copyFullCss\(\) \{[\s\S]*?fullCss\(\{ usePending: true, imageSources: portable\.sources, includeWishes: true \}\)/);
+  assert.match(editor, /function copyFullCss\(\) \{[\s\S]*?fullCss\(\{ imageSources: portable\.sources, includeWishes: true \}\)/);
   assert.match(editor, /const AUTHOR_BANNER = '\/\* 该美化使用美化拼贴插件，插件作者：Gugethub\/长夜何其多\*\/';/);
   assert.match(editor, /class="cue-ve-author-signature"><strong>导出文件第一行署名（逐字固定）<\/strong><code>\$\{escapeHTML\(AUTHOR_BANNER\)\}<\/code>/);
 });

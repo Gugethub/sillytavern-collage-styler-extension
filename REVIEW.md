@@ -1,65 +1,63 @@
-# 整站美化工作台版本说明 · 0.4.0-local.21
+# 整站美化工作台版本说明 · 0.4.0-local.22
 
 ## 结论
 
-这一版把“AI 许愿”页改成更直接的工作流：删掉顶部被圈出的介绍块和快捷按钮；聊天区变成很大的聊天窗口，右下角拖拽角可以用鼠标或手指上下拖动放大 / 缩小，松手记住高度且不遮挡输入框；底部改为“许愿箱”和“聊天”两个主按钮。许愿箱列出每次许愿的代码，点一项直接进入“CSS 代码”页并自动聚焦、全选这段代码，可以“保存到许愿项”或“取消修改”；长按许愿项可改名或删除，删除后进入垃圾桶并支持单项恢复和“恢复删除”；垃圾桶左侧“存档”把当前整套许愿内容存成一份存档，每次存档都会保留，长按可改名或删除，点存档可查看并复制当时许愿过的代码。聊天生成代码后先在临时草稿区和真实预览里预览，同意后自动起白话名字放进许愿箱并写入 CSS 代码区。导出完整 CSS、复制完整 CSS 和作品包内 CSS 的第一行逐字为 `/* 该美化使用美化拼贴插件，插件作者：Gugethub/长夜何其多*/`，作品资料页也显示这句，不添加打赏或付款提示。上一版的 10,463 项目录序号、25 套模板、层级说明等全部保留；右侧“配方与属性”本轮没有改结构，问题清单仍列在下面。
+这一版完成三件事：**全站改名**、**三层预览与代码关系**、**独立的“插件”页签与插件工坊**。原来的许愿聊天入口统一改叫“**许愿台**”，原来的代码收藏面板统一改叫“**许愿收藏柜**”，页签、手机底部导航、弹窗、按钮、提示、教程、README / REVIEW 与测试断言一起改。预览拆成三层：**许愿台聊天 → 临时展示台预览 → 许愿收藏柜 → CSS 代码 → 真实预览**。“CSS 代码”对应中央的“真实预览”（完整酒馆整页，也就是展示台），改代码实时生效；新增的“**临时展示台**”只负责展示预览，用来先试许愿台给出的代码片段或参考类名描边，**不是聊天台**，不直接改真实预览、也不自动进收藏柜；临时展示台里觉得可以，点“放进许愿收藏柜”才进入收藏柜；收藏柜里点一项，把代码送进“CSS 代码”区并选中那段。右侧新增独立的“**插件**”页签（手机底部导航第 4 项），支持导入 `.js` / `.json` / `.css` 插件、启用停用、删除、查看编辑、按类型导出；插件只在工作台打开期间、只在预览 iframe 内临时生效，退出即清理，不写酒馆文件、不写 `#customCSS`。插件页里还有与许愿台分开保存聊天记录、但共享“共享记忆”的“**插件工坊**”，以及六篇带可复制示例、已在官方宿主实测的插件教程（移动按钮 / 塞进另一个容器 / 反色 / 调颜色 / 加悬浮提示 / 头像问题）。
 
-隔离官方宿主回归 **439 项全部通过**（0 失败、0 页面报错），`node --test` **83 项全部通过**，CSS 工具测试 8 项全部通过，`node --check` 全部 14 个顶层 JS 文件通过。25 套模板在本次官方宿主回归中继续逐套读取 computed style 确认生效。
+隔离官方宿主回归 **511 项全部通过**（0 失败、0 页面报错），`node --test` **94 项全部通过**，CSS 工具测试 8 项全部通过，`node --check` 全部 15 个顶层 JS 文件通过；官方宿主共 **120 张截图**（local.22 新增 15 张，编号 90–104）。25 套模板与 6 种材质在本次官方宿主回归中继续逐套读取 computed style 确认生效。
 
-改动前的完整备份保存在 `sillytavern-collage-styler-backups/pre-local21-20261228-0140.tar.gz`，SHA-256：`15573b92fa498690145b7a343923937f25fa379f5c3705cdc3df1e60bc722158`；改动前远端提交为 `59c18f1d1a9170c7e10e20d8bb587d022ce6182c`。
+改动前的完整备份保存在 `sillytavern-collage-styler-backups/pre-local22-20261228-0318.tar.gz`，SHA-256：`b14fbe216e1a5161a25d545590b99b61652131f91ad63a3eb3284543d3dc244e`；改动前远端提交为 `f76b1016812235128eecea134513df750b275092`。
 
 ## 本轮主要改动
 
-1. **删除 AI 许愿页顶部介绍块。** 去掉被圈出的介绍文字和“新手教程 / 模板库 / 整套示例”快捷按钮，`.cue-ve-assistant-intro` 与 `.cue-ve-assistant-links` 不再渲染；保留“第一次用：先填你的 AI 服务”和“AI 能看到的真实上下文”两个折叠项，教程、模板库入口仍在左栏“不知道从哪开始？”、代码页提示和说明弹窗里。
-2. **大聊天窗口与右下角上下拖拽放大。** 聊天窗口默认 420px 高（最小 180px、最大 900px），窗口内部消息区占满；右下角有可见的 `↕` 拖拽角，按住上下拖动即可放大或缩小，桌面鼠标和手机单指触摸都能用，拖拽角也支持键盘聚焦后按 ↑ / ↓ 每次调整 40px。松手把高度写进项目 `wishBox.chatHeight`，下次打开保持；窗口变高会把下方输入框和按钮一起往下推，不遮挡输入框。
-3. **底部“许愿箱”“聊天”双按钮。** 去掉旧的“许愿并生成代码”单按钮；输入框下方固定“许愿箱（数量）”和“聊天”两个主按钮，小字写明“点「聊天」发送想法并生成代码”，点“许愿箱”打开许愿箱面板。
-4. **许愿箱条目。** 同意 AI 草稿时把代码和自动命名的白话名字放进许愿箱；相同代码再次同意会更新原条目并移到最前，不重复堆叠。面板列出每项的名字、摘要、代码开头、时间和字数，最多保留 40 项。**点一项**会关闭面板、切到“CSS 代码”页，把代码区换成这项的代码并自动聚焦、全选，同时显示“正在修改许愿项「…」”横幅：改完点“保存到许愿项”写回许愿箱，点“取消修改”恢复修改前的 CSS。**长按一项**（约 0.55 秒）弹出菜单，提供“✏️ 改名字”和“❌ 删除”，面板小字写明“点一项直接进入 CSS 代码并选中这段代码；长按一项会弹出铅笔改名和 ❌ 删除”。删除的条目进入垃圾桶（最多 40 项），点“垃圾桶”可“恢复这一项”，点“恢复删除”一次恢复全部。
-5. **存档。** 垃圾桶左侧有“存档（把整套存下来）”按钮，把当前许愿箱整套内容复制成一份存档；每次存档都保留，最多 20 份、每份最多 40 项。点存档打开存档详情，可以看到并逐项复制、整套复制当时许愿过的代码；长按存档弹出菜单，提供“✏️ 改名字”“❌ 删除存档”和“查看存档内容”。
-6. **聊天生成代码先临时预览。** AI 回复的代码先放在“AI 代码草稿 · 尚未保存”临时区域，并在真实预览里临时显示；标题会显示将自动标注的白话名字，可直接展开查看完整 CSS。点“同意并放进许愿箱”后自动命名、进入许愿箱并写入 CSS 代码区；点“丢弃草稿”保持原有 CSS 不变；也可以“去代码页检查”或继续聊。未配置 API 时本地教学助手仍可用。
-7. **保存许愿项写回修复。** 进入许愿项编辑后，代码区改动先保存到项目 CSS；点“保存到许愿项”时从同一份归一化项目对象里找到对应条目再写回，避免重复归一化生成新对象导致写入落在旧对象上；保存后横幅消失、状态栏提示已保存，真实预览同步更新。
-8. **导出、复制与署名。** 导出完整 CSS、复制完整 CSS、作品包内 `exportedCss` 和作品资料页都使用同一句固定署名，文件第一行逐字为 `/* 该美化使用美化拼贴插件，插件作者：Gugethub/长夜何其多*/`。导出完整 CSS 会把许愿箱里尚未包含在手写 CSS 中的条目按顺序拼进去并去重；不加打赏或付款提示。
-9. **持久化与上限。** 许愿箱条目、删除项、存档和聊天窗口高度随项目 JSON 保存，导出作品包时带上，导入旧项目缺这些字段时容错为空；单条代码最多 120,000 字、整套许愿最多 240,000 字，条目 / 删除项 / 存档 / 存档内条目各有数量上限。
-10. **右侧“配方与属性”本轮未改结构。** 只保留上一轮已修好的生成 CSS 生效逻辑；右侧问题清单见下文。
+1. **全站统一改名。** 原来的许愿聊天入口全部改成“许愿台”，原来的代码收藏面板全部改成“许愿收藏柜”：右侧页签、手机底部导航、许愿台聊天区、收藏柜弹窗与按钮、提示语、教程章节、AI 系统提示词、本地教学助手回复、README / REVIEW 与测试断言一起改。旧的 `.cue-ve-wishbox-*` 类名只作为内部样式名保留，界面文字不再出现旧名。
+2. **三层预览与代码关系。** 中央预览区顶部新增“真实预览 / 临时展示台”切换（状态徽标同步显示当前层）。真实预览就是中央完整酒馆整页（展示台），与“CSS 代码”实时联动：改代码立即看到整页效果。临时展示台是独立样式层，有自己的 CSS 区（`[data-ve-temp-code]`）、标题、条数与摘要，用来先试许愿台给出的片段或参考类名描边；它不改“CSS 代码”区、不改真实预览、不自动进收藏柜。临时面板按钮为“放进许愿收藏柜”“刷新临时预览”“清空临时展示台”“收起面板”；点“清空”只清掉临时 CSS 并停留在临时展示台，要回真实预览点预览区顶部的“真实预览”。
+3. **许愿台草稿先到临时展示台。** AI 给出的 CSS 草稿与参考类名不再直接写进 CSS 代码区或真实预览：草稿先显示在临时展示台，聊天里给“放进许愿收藏柜”“丢弃草稿”“看临时展示台”；参考类名旁的“发到临时展示台”会在临时展示台生成一段带橙色虚线描边的试写规则。放进收藏柜时自动起白话名字，仍停留在临时展示台看效果，不会改动“CSS 代码”区。
+4. **许愿收藏柜与 CSS 代码保持原有流程。** 收藏柜里点一项，关闭面板、切到“CSS 代码”页，把代码区换成这项代码并自动聚焦、全选，显示“正在修改许愿项「…」”横幅；改完点“保存到许愿项”写回收藏柜，点“取消修改”恢复修改前的 CSS。长按改名 / 删除、垃圾桶恢复、存档、多次存档保留、导出 / 复制 / 作品包固定首行署名 `/* 该美化使用美化拼贴插件，插件作者：Gugethub/长夜何其多*/` 全部保留；导出作品包时还会带上许愿台与插件工坊的聊天记录，重新导入时一并恢复。
+5. **新增独立“插件”页签。** 桌面右侧第 3 个页签，手机底部导航第 4 项（小字“导入 · 工坊 · 教程”）。包含：已装插件列表（名字、类型、说明、启用 / 停用开关、编辑、导出、删除、运行状态）、导入插件（`.js` / `.mjs` / `.json` / `.css`，按扩展名与内容识别类型）、新建插件（名字、类型、说明、代码、JSON 配置）、试运行、编辑器保存 / 取消、插件工坊与六篇教程。页面上写明“只运行你自己写或信任的插件”。
+6. **插件运行时（`plugin-system.js`）。** 支持三种类型：**JS 插件**拿到受控 `api`（`plugin`、`config`、`$`、`$$`、`create`、`move`、`addStyle`、`setStyle`、`setText`、`setAttr`、`addClass`、`removeClass`、`tip`、`on`、`cleanup`、`log`）；**JSON 插件**是纯配置，由内置运行器执行 `style`、`move` / `insertinto` / `insert-into` / `nest`、`tip` / `tooltip`、`css` / `addstyle`、`class` / `classlist`、`attr` / `attribute`、`text`、`hide` / `show`、`wrap`，并可用 `{{accent}}` 这类占位符从 `config` 取值；**CSS 插件**只写 CSS，启用时注入、停用时撤销。运行时会记录自己改过的节点、样式、属性与事件，停用、删除或退出工作台统一回滚，运行失败也会回滚已改部分。插件只在预览 iframe 内执行（真实预览和临时展示台都生效），不写酒馆文件、不写 `#customCSS`。
+7. **插件工坊与共享记忆。** 插件页里有独立的“插件工坊”对话，聊天记录存在 `pluginChat`，与许愿台的 `wishChat` 分开保存；两边共用“共享记忆”（在任意一边输入“记住：…”即可记下，另一边也能看到并带进 AI 上下文）。未配置 AI 时用内置插件教程回答并标明“未连接 AI”；工坊产出的插件先显示为草稿，可“试运行”“同意加入”“丢弃”，同意后加入插件列表并自动命名，之后可改名、删除。已配置 AI 时把共享记忆、当前插件列表和预览上下文发给同一个 AI 服务。
+8. **六篇插件教程。** 插件页与教程第 11 章（共 12 章）提供：1）如何移动一个东西的跳转（`#options_button` 移到 `#rightSendForm`）；2）如何把原有东西的跳转塞进另一个东西里（新建 `#cue-my-quick-holder` 放进 `#rightSendForm`，再把 `#extensionsMenuButton` 移进去）；3）如何制作反色插件（`#chat, #send_form` 用 `filter: invert(1) hue-rotate(180deg)`，图片再反回）；4）如何调整插件颜色（JSON 插件用 `config.accent` 控制输入栏描边、阴影和按钮文字色）；5）如何给插件加提示词（给 `#options_button`、`#extensionsMenuButton`、`#send_form` 加悬浮提示）；6）如何解决头像问题（`.avatar` 用 `overflow: hidden` 和圆角，头像图片 `object-fit: cover`、`object-position: center top`）。每篇都有可复制的完整示例，可按“试运行”或“加入插件列表”，选择器均按酒馆 1.20.1 真实 DOM 编写。
+9. **插件导出。** 按类型导出：JS 插件 `.js`、JSON 插件 `.json`、CSS 插件 `.css`，文件名用插件名（自动去掉不能当文件名的字符）；导出内容只包含该插件自己的代码或配置，不加打赏或付款提示；CSS 插件导出首行仍为固定署名。
+10. **手机 390 布局与旧内容保留。** 手机底部导航为“选区域 / 真实预览 / 许愿台 / 插件”四项，许愿台输入框与“许愿收藏柜”“聊天”两个主按钮固定在底部；预览区顶部的舞台切换与临时面板在 390 宽度下可点、可收起，不遮挡预览整页、点选、高亮和底部条拖拽折叠。上一版的 10,463 项目录序号、147 张手写卡片、25 套抄作业模板、12 章教程、层级树、材质实测等全部保留；右侧“配方与属性”本轮没有改结构，问题清单仍列在下面。
 
 ## 官方 SillyTavern 1.20.1 实测
 
-候选 `0.4.0-local.21` 已在隔离官方 SillyTavern `1.20.1 release / 591f1eb` 实际装载。机器报告、材质实测 JSON 与可重跑脚本在 `official-host-review-artifacts-0.4.0-local.21/` 下。
+候选 `0.4.0-local.22` 已在隔离官方 SillyTavern `1.20.1 release / 591f1eb` 实际装载。回归脚本、JSON 报告与可重跑脚本在 `official-host-review-artifacts-0.4.0-local.22/` 下。
 
-### 本轮重点（local.21）
+### 本轮重点（local.22）
 
-- **删除顶部介绍块：** `.cue-ve-assistant-intro`、`.cue-ve-assistant-links` 数量为 0；AI 服务配置和“AI 能看到的真实上下文”两个折叠项仍在；截图 `70-local21-wish-chat-large-window.png`。
-- **大聊天窗口与拖拽角：** 默认窗口高度为 420px（实测与项目值误差不超过 3px）；右下角拖拽角可见且带 `aria-label="上下拖动调整聊天窗口高度"`；桌面鼠标向下拖拽从 420px 放大到 570px，向上拖拽从 570px 缩回 500px；放大后输入表单位于窗口下沿之后，不遮挡输入框；截图 `72-local21-chat-window-resized-desktop.png`。
-- **底部双按钮与空许愿箱：** 底部恰好两个主按钮“许愿箱”“聊天”，小字说明各自作用；空许愿箱时“存档”和“垃圾桶”禁用，面板写明“许愿箱还是空的”“长按一项”“每次存档都会保留”；截图 `71-local21-wishbox-empty.png`。
-- **草稿临时预览与自动命名：** 模拟 AI 返回紫色 `.mes_text` 代码后，临时草稿区标题为“AI 代码草稿 · 尚未保存 · 将命名为「…」”，可展开看到完整 CSS，按钮为“同意并放进许愿箱”“丢弃草稿”“去代码页检查”；未同意前作品 CSS 为空、许愿箱 0 项，真实预览临时显示紫色；同意后许愿箱出现 1 项、代码写入 CSS、按钮数量变 1，自动名字非空且不含空值占位；截图 `73-local21-chat-draft-temp-preview.png`、`74-local21-draft-accepted-wishbox.png`。
-- **许愿箱条目与长按：** 条目显示自动命名的白话名字和“把聊天消息改成紫色”摘要；长按弹出“✏️ 改名字”“❌ 删除”；改名保存为“磨砂玻璃聊天气泡”；删除后许愿箱为空、垃圾桶和“恢复删除”可用；垃圾桶里点“恢复这一项”放回许愿箱，“恢复删除”一次恢复全部；截图 `78`–`81`。
-- **存档：** 点“存档”后提示“已把当前整套 1 项许愿存成…”；再次存档变成 2 份且旧存档保留；长按存档弹出“✏️ 改名字”“❌ 删除存档”“查看存档内容”；改名“整套磨砂玻璃方案”成功；点存档进入详情，显示 1 项当时许愿代码，“复制这一项的代码”逐字写入剪贴板，整套复制可用；删除其中一份后另一份保留；截图 `75`–`77`。
-- **点许愿项进入 CSS 代码区：** 点许愿项后关闭面板、切到“CSS 代码”页、显示“正在修改许愿项「磨砂玻璃聊天气泡」”横幅，代码区内容等于该项代码且自动聚焦并全选（`selectionStart = 0`、`selectionEnd = 长度`），真实预览立即显示该项的紫色；截图 `82-local21-wish-item-opens-css-code.png`。
-- **保存与取消修改：** 把代码区改为绿色后点“保存到许愿项”，横幅消失、状态栏提示“已把修改保存到许愿项「磨砂玻璃聊天气泡」”，项目 CSS 和许愿项代码都为绿色，真实预览同步变绿；截图 `83-local21-wish-edit-saved.png`。再次进入修改后点“取消修改”，横幅消失、许愿项代码保持绿色、预览回到绿色。
-- **导出、复制、作品包与重新导入：** 导出完整 CSS 第一行逐字为用户指定署名，包含许愿箱绿色代码且相同内容只出现一次，无打赏 / 付款提示；复制完整 CSS 与导出内容逐字相同、首行同为署名；导出的作品包 `version = 6`，`wishBox.items` 含改名后的条目与绿色代码，`wishBox.archives` 含“存档 1”及紫色代码，`exportedCss` 首行同为署名且绿色代码只出现一次；重新导入后条目、名字、存档恢复；截图 `84-local21-exported-and-imported-wishbox.png`。
-- **手机 390×844：** 聊天窗口默认高度 500px、宽度约 368px，不超过 390；拖拽角在屏幕内且为 60×48px；单指触摸向上从 500px 缩到 440px、向下从 440px 放大到 550px，页面无横向溢出；许愿箱弹窗完整显示在 390 宽内，条目和剩余存档可见；触摸长按许愿项弹出铅笔改名和 ❌ 删除；截图 `85`–`89`。
-- **界面卫生与哨兵：** local.21 整个工作台界面与作品包不出现空值占位或禁用词；全部许愿箱、存档、拖拽与导出流程期间，官方 `#customCSS` 哨兵始终保持原文；浏览器 `pageerror` / console error 为 0。
+- **改名与页签：** 右侧页签依次为“许愿台 / CSS 代码 / 插件 / 配方与属性 / 作品资料”，手机底部导航为“选区域 / 真实预览 / 许愿台 / 插件”；整个 local.22 流程中界面文字不再出现旧入口名和旧收藏面板名。截图 `90-local22-mobile-plugin-tab.png`、`91-local22-desktop-plugin-tab.png`。
+- **临时展示台：** 点预览区顶部“临时展示台”，舞台切到临时层并展开临时面板（标题、条数、摘要、CSS 区）；手动写入蓝色 CSS 只改变预览里的临时层，`customCss` 仍为空；点“清空”只清掉临时 CSS 并停留在临时展示台；切回“真实预览”后恢复真实层样式。截图 `92-local22-temp-stage-manual-blue.png`、`93-local22-real-preview-restored-green.png`。
+- **从临时展示台放进许愿收藏柜：** 临时展示台里的代码点“放进许愿收藏柜”后进入收藏柜并自动起名字，仍停留在临时展示台；收藏柜里有第二项时列表为 2 项。截图 `94-local22-wishbox-two-items.png`。
+- **收藏柜点一项进 CSS 代码、改代码实时看真实预览：** 点收藏柜一项切到“CSS 代码”页并全选这段代码，真实预览显示该项颜色；把代码改成棕红色后真实预览实时变棕红。截图 `95-local22-wish-item-to-css-code-blue.png`、`96-local22-css-live-edit-brown.png`。
+- **插件导入、启用、停用、删除、导出：** 导入 `.css` 反色插件后提示“已导入插件「plugin-invert」（CSS 插件）…”，插件卡片状态“运行中”，预览里 `[data-cue-plugin-style]` 生效；停用后状态变“已停用”、注入样式移除、预览恢复；重新启用后再次生效；导出按钮下载同名 `.css` 文件且首行为固定署名；删除后插件列表移除、注入样式为 0。截图 `97-local22-plugins-imported-running.png`、`98-local22-plugin-disabled-restored.png`。
+- **插件工坊独立对话与共享记忆：** 许愿台里输入“记住：我喜欢蓝色”后，插件页的共享记忆区同步显示；插件工坊里问“怎么做一个反色插件”得到本地教程回复（标明未连接 AI）与草稿（含 `invert(1)` 与“聊天区反色模式”），此时插件列表仍为空；点“同意加入”后草稿进入插件列表并自动命名。许愿台对话与插件工坊对话分别保存在 `wishChat` 与 `pluginChat`，互不混入。截图 `99-local22-plugin-workshop-local-draft.png`、`100-local22-plugin-workshop-accepted.png`。
+- **六篇插件教程实测：** 把“移动按钮”“悬浮提示”“头像修正”等教程示例试运行到预览里，读取真实 DOM：`#options_button` 被移到 `#rightSendForm`；`#extensionsMenuButton` 带 `data-cue-plugin-tip` 含“打开扩展菜单”；`#options_button` 的悬浮提示为“打开更多选项菜单”；头像图片 `object-position` 变为 `50% 0%`。截图 `101-local22-tutorial-move-button.png`、`102-local22-tutorial-plugin-tip.png`、`103-local22-tutorial-avatar-fix.png`。
+- **退出清理与哨兵：** 退出工作台前记录插件注入的样式节点，退出后预览 iframe 与临时注入全部移除；整个 local.22 流程中官方 `#customCSS` 哨兵始终保持原文；浏览器 `pageerror` / console error 为 0。截图 `104-local22-exit-cleanup-before-close.png`。
 
 ### 关键截图
 
-- [大聊天窗口与底部双按钮](../official-host-review-artifacts-0.4.0-local.21/screenshots/70-local21-wish-chat-large-window.png)
-- [空许愿箱与禁用按钮](../official-host-review-artifacts-0.4.0-local.21/screenshots/71-local21-wishbox-empty.png)
-- [桌面鼠标拖拽放大聊天窗口](../official-host-review-artifacts-0.4.0-local.21/screenshots/72-local21-chat-window-resized-desktop.png)
-- [聊天草稿临时预览](../official-host-review-artifacts-0.4.0-local.21/screenshots/73-local21-chat-draft-temp-preview.png)
-- [同意后自动命名进许愿箱](../official-host-review-artifacts-0.4.0-local.21/screenshots/74-local21-draft-accepted-wishbox.png)
-- [许愿项与多次存档](../official-host-review-artifacts-0.4.0-local.21/screenshots/75-local21-wishbox-item-and-archives.png)
-- [存档详情与可复制代码](../official-host-review-artifacts-0.4.0-local.21/screenshots/77-local21-archive-detail.png)
-- [长按许愿项改名删除](../official-host-review-artifacts-0.4.0-local.21/screenshots/78-local21-wish-item-longpress.png)
-- [点许愿项进入 CSS 代码并全选](../official-host-review-artifacts-0.4.0-local.21/screenshots/82-local21-wish-item-opens-css-code.png)
-- [保存修改回许愿项](../official-host-review-artifacts-0.4.0-local.21/screenshots/83-local21-wish-edit-saved.png)
-- [导出与重新导入许愿箱](../official-host-review-artifacts-0.4.0-local.21/screenshots/84-local21-exported-and-imported-wishbox.png)
-- [手机大聊天窗口](../official-host-review-artifacts-0.4.0-local.21/screenshots/85-local21-mobile-wish-chat-window.png)
-- [手机触摸拖拽调整高度](../official-host-review-artifacts-0.4.0-local.21/screenshots/86-local21-mobile-chat-resized-by-touch.png)
-- [手机许愿箱与长按菜单](../official-host-review-artifacts-0.4.0-local.21/screenshots/87-local21-mobile-wishbox.png)
-- [全部 local.21 截图目录](../official-host-review-artifacts-0.4.0-local.21/screenshots/)
+- [手机“插件”底部导航与插件页](../official-host-review-artifacts-0.4.0-local.22/screenshots/90-local22-mobile-plugin-tab.png)
+- [桌面右侧“插件”页签](../official-host-review-artifacts-0.4.0-local.22/screenshots/91-local22-desktop-plugin-tab.png)
+- [临时展示台手动试写蓝色 CSS](../official-host-review-artifacts-0.4.0-local.22/screenshots/92-local22-temp-stage-manual-blue.png)
+- [切回真实预览恢复原样式](../official-host-review-artifacts-0.4.0-local.22/screenshots/93-local22-real-preview-restored-green.png)
+- [收藏柜里的两项许愿](../official-host-review-artifacts-0.4.0-local.22/screenshots/94-local22-wishbox-two-items.png)
+- [点收藏柜一项进入 CSS 代码并全选](../official-host-review-artifacts-0.4.0-local.22/screenshots/95-local22-wish-item-to-css-code-blue.png)
+- [改 CSS 代码后真实预览实时变棕红](../official-host-review-artifacts-0.4.0-local.22/screenshots/96-local22-css-live-edit-brown.png)
+- [导入反色插件并运行中](../official-host-review-artifacts-0.4.0-local.22/screenshots/97-local22-plugins-imported-running.png)
+- [停用插件后预览恢复](../official-host-review-artifacts-0.4.0-local.22/screenshots/98-local22-plugin-disabled-restored.png)
+- [插件工坊本地草稿](../official-host-review-artifacts-0.4.0-local.22/screenshots/99-local22-plugin-workshop-local-draft.png)
+- [同意后加入插件列表](../official-host-review-artifacts-0.4.0-local.22/screenshots/100-local22-plugin-workshop-accepted.png)
+- [教程：移动按钮的跳转](../official-host-review-artifacts-0.4.0-local.22/screenshots/101-local22-tutorial-move-button.png)
+- [教程：给按钮加悬浮提示](../official-host-review-artifacts-0.4.0-local.22/screenshots/102-local22-tutorial-plugin-tip.png)
+- [教程：头像问题修正](../official-host-review-artifacts-0.4.0-local.22/screenshots/103-local22-tutorial-avatar-fix.png)
+- [退出前清理检查](../official-host-review-artifacts-0.4.0-local.22/screenshots/104-local22-exit-cleanup-before-close.png)
+- [全部 local.22 截图目录](../official-host-review-artifacts-0.4.0-local.22/screenshots/)
 
 ### 25 套模板在官方 SillyTavern 1.20.1 真实预览里的 computed style 实测
 
-每套模板都在隔离官方宿主中通过代码区填入完整模板 CSS，等待作品 `customCss` 与预览样式更新，再读取当前可见元素的 computed style，并逐张截图（`screenshots/60-template-*.png`）。完整断言记录在 `official-host-review-artifacts-0.4.0-local.21/official-host-regression.json`。
+每套模板都在隔离官方宿主中通过代码区填入完整模板 CSS，等待作品 `customCss` 与预览样式更新，再读取当前可见元素的 computed style，并逐张截图（`screenshots/60-template-*.png`）。完整断言记录在 `official-host-review-artifacts-0.4.0-local.22/official-host-regression.json`。
 
 | 模板 | 测到的真实变化（computed style 摘要） |
 | --- | --- |
@@ -91,7 +89,7 @@
 
 ### 回归基线
 
-默认“AI 许愿”入口、本地模拟 API 上下文与隐私、草稿接受 / 丢弃 / 去代码页、真实预览原生抽屉 / 世界书 / 扩展页、跨源恢复与外链拦截、专注预览不重载、11 章教程、目录序号与中文搜英文、左栏标题与卡片、预览按序号搜索与高亮、25 套模板、平板与手机 390 布局、退出后预览节点清理干净；6 种材质在真实 `.mes_text` 上仍全部生效（`material-presets-verified.json`）。
+默认“许愿台”入口、本地模拟 API 上下文与隐私、草稿临时展示台与放进收藏柜 / 丢弃 / 看临时展示台、真实预览原生抽屉 / 世界书 / 扩展页、跨源恢复与外链拦截、专注预览不重载、12 章教程、目录序号与中文搜英文、左栏标题与卡片、预览按序号搜索与高亮、25 套模板、平板与手机 390 布局、退出后预览节点清理干净；6 种材质在真实 `.mes_text` 上仍全部生效（`material-presets-verified.json`）。
 
 ## 右侧“配方与属性”本轮发现的问题（未改结构，供下一轮）
 
@@ -108,31 +106,35 @@
 - `recipeCssText` 为空时仍会输出一段注释，容易让人以为生成了东西。
 - 配方里的阴影与材质自带的 `box-shadow` 冲突时，材质阴影会被跳过，界面没有说明。
 
-## 改动文件（相对 local.20）
+## 改动文件（相对 local.21）
 
-- `manifest.json`：版本升到 `0.4.0-local.21`，作者 `Gugethub`。
-- `visual-editor.js`：删除 AI 许愿页顶部介绍块与快捷按钮；大聊天窗口与右下角拖拽角（鼠标 / 触摸 / 键盘，高度写入项目）；底部“许愿箱”“聊天”双按钮；许愿箱面板、条目点击进入 CSS 代码并全选、保存 / 取消修改横幅；长按改名 / 删除；垃圾桶单项恢复与全部恢复；存档、存档详情与复制；聊天草稿自动命名进许愿箱；导出 / 复制 / 作品包首行固定署名与许愿箱代码去重拼接；保存许愿项写回修复。
-- `style.css`：大聊天窗口、拖拽角、双按钮、许愿箱 / 存档 / 垃圾桶 / 长按菜单 / 修改横幅样式，以及手机 390 适配；删除旧介绍块样式。
-- `tools/local21-wishbox-chat.test.mjs`：新增本轮 8 项测试。
-- `tools/local19-polish.test.mjs`、`tools/local20-serial-hierarchy-templates.test.mjs`、`tools/visual-editor-code-first.test.mjs`、`tools/visual-editor-self-review.test.mjs`、`tools/visual-editor-tutorial-recipe.test.mjs`：旧版本号、旧入口文案与移动端入口断言适配 local.21。
-- `README.md`、`REVIEW.md`：更新为 local.21 说明。
+- `manifest.json`：版本升到 `0.4.0-local.22`，作者 `Gugethub`。
+- `plugin-system.js`：新增。插件类型识别与校验、插件 / 共享记忆 / 聊天记录的归一化与上限、导出描述、预览内受控插件运行时（JS / JSON / CSS 三种类型，记录并回滚改动）、六篇插件教程与本地插件教学助手。
+- `site-preview.js`：接入插件运行时，只在预览 iframe 内执行，提供启用 / 停用 / 同步 / 清理接口；临时展示台样式层与真实层分离。
+- `visual-editor.js`：舞台切换（真实预览 / 临时展示台）、临时面板与临时 CSS、许愿台草稿先到临时展示台、放进收藏柜不改 CSS 代码区、新增“插件”页签与手机第 4 项导航、插件页 / 工坊 / 共享记忆 / 教程事件接线、全局改名；导入作品包时一并恢复许愿台与插件工坊聊天记录；关闭工作台丢弃在途请求时，会撤回还没等到回复的那条用户提问，重开后不会留下悬空的提问。
+- `beauty-guide.js`：新增第 11 章 `plugins`（插件工坊与六篇插件教程），教程共 12 章。
+- `style.css`：追加 local.22 样式（舞台切换、临时面板、插件页、插件卡片、工坊、共享记忆、教程折叠项、手机 390 适配）。
+- `tools/local22-plugins-stage.test.mjs`：新增本轮 11 项测试。
+- `tools/local19-polish.test.mjs` 等旧测试：版本号与旧入口文案断言适配 local.22。
+- `README.md`、`REVIEW.md`：更新为 local.22 说明。
 
 ## 测试命令与结果
 
 | 命令 | 结果 |
 | --- | --- |
-| `node --check`（全部 14 个顶层 JS 文件） | 通过 |
-| `node --test tools/*.test.mjs` | **83 项通过**，0 失败 |
+| `node --check`（全部 15 个顶层 JS 文件） | 通过 |
+| `node --test tools/*.test.mjs` | **94 项通过**，0 失败 |
 | `node tools/css-tools.test.mjs` | 8 项通过，0 失败 |
-| `python3 run_official_host_review.py`（隔离官方 SillyTavern 1.20.1 / 591f1eb，127.0.0.1:8769） | **439 项通过**，0 失败，`pageerror` / console error 为 0，manifest 读回 `0.4.0-local.21`，105 张截图（local.21 新增 20 张，编号 70–89） |
+| `python3 run_official_host_review.py`（隔离官方 SillyTavern 1.20.1 / 591f1eb，127.0.0.1:8769） | **511 项通过**，0 失败，`pageerror` / console error 为 0，manifest 读回 `0.4.0-local.22`，120 张截图（local.22 新增 15 张，编号 90–104） |
 
 ## 实测范围与边界
 
-截图和交互来自隔离官方 SillyTavern 1.20.1 宿主里的同源真实预览页面，不是自制聊天样例。本轮覆盖顶部介绍块删除、大聊天窗与鼠标 / 触摸拖拽、双按钮、草稿临时预览与自动命名、许愿箱条目点击进入 CSS 代码并全选、保存 / 取消修改、长按改名 / 删除、垃圾桶恢复、存档 / 改名 / 删除 / 详情复制、导出 / 复制 / 作品包署名与去重、重新导入、手机 390 布局、`#customCSS` 哨兵、25 套模板与 6 种材质及原有回归基线；没有把酒馆全部面板逐页点遍，也不把 10,463 项目录当作已逐项实测。
+截图和交互来自隔离官方 SillyTavern 1.20.1 宿主里的同源真实预览页面，不是自制聊天样例。本轮覆盖全站改名、三层预览切换、临时展示台手动试写与清空、放进许愿收藏柜、收藏柜点一项进 CSS 代码并全选、改 CSS 实时看真实预览、插件导入 / 启用 / 停用 / 删除 / 导出、插件工坊独立对话与共享记忆、草稿同意加入插件列表、六篇插件教程中的移动按钮 / 悬浮提示 / 头像修正实测、退出清理、手机 390 布局、`#customCSS` 哨兵、25 套模板与 6 种材质及原有回归基线；没有把酒馆全部面板逐页点遍，也不把 10,463 项目录当作已逐项实测。
 
-- **许愿箱上限：** 许愿箱条目最多 40 项、垃圾桶最多 40 项、存档最多 20 份、每份存档最多 40 项；单条代码最多 120,000 字，整套许愿最多 240,000 字。超过上限时多出的内容会被截断或不保留，界面不会单独弹出“已超出上限”的提示。
-- **长按手势：** 长按判定约 0.55 秒，松手后 0.9 秒内会抑制一次点击以免误触；桌面上右键也会弹出同一菜单。手指移动超过 12px 会取消长按。
-- **聊天窗口高度：** 默认 420px，范围 180–900px；高度随项目保存，但窗口很矮时仍会保留最少 180px，不会缩到看不见。
+- **插件运行范围：** 插件只在工作台打开期间、只在预览 iframe 内执行（真实预览与临时展示台都会生效）；启用、停用、删除或退出工作台会清理它改过的 DOM 与样式。插件代码在本机预览页面里执行，请只运行自己写或信任的插件；它不写酒馆文件，也不写 `#customCSS`。
+- **插件上限：** 最多 20 个插件；JS / CSS 插件代码最多 60,000 字，JSON 插件配置最多 6,000 字；插件工坊对话最多保留 24 轮；共享记忆最多 20 条、每条最多 180 字。超过上限会截断或不保留，界面不会单独弹出“已超出上限”的提示。
+- **临时展示台边界：** 临时展示台的样式只存在于当前工作台会话，切换舞台、退出工作台都会移除；点“清空”只清掉临时 CSS，不会自动切回真实预览，要回真实预览需点预览区顶部的“真实预览”。临时展示台不写入“CSS 代码”区，也不自动进入许愿收藏柜。
+- **许愿收藏柜上限：** 许愿收藏柜条目最多 40 项、垃圾桶最多 40 项、存档最多 20 份、每份存档最多 40 项；单条代码最多 120,000 字，整套许愿最多 240,000 字。
 - **预览实例边界：** 预览是同源独立实例，与主页面共享同一浏览器存储（账号、localStorage）；两边运行状态彼此独立，但在预览里做的原生操作（切换角色、发送消息等）会写入共享存储。
 - **预览 CSS 边界：** 预览 CSS 只在工作台打开期间临时注入，退出工作台连同预览页面一起移除；不会写入酒馆 `#customCSS`。由配方 / 属性生成的规则排在作品手写 CSS 前，手写规则可以覆盖前面的生成结果。
 - **AI 为本地模拟：** 官方宿主测试中的 AI 请求由 Playwright 拦截为本机模拟 Chat Completions 响应，测试密钥是本机假值，未调用外部模型，不能据此判断真实服务的连通性、输出质量或费用。
@@ -144,4 +146,4 @@
 
 ## 审阅包内容
 
-审阅 ZIP 包含完整源文件（含本说明与 README）、静态与行为测试、官方宿主回归脚本与 JSON 报告、材质实测 JSON、真实页面截图、测试中导出的 CSS 文件与带许愿箱 / 存档的作品包文件。原始材料在 `official-host-review-artifacts-0.4.0-local.21/`。
+审阅 ZIP 包含完整源文件（含本说明与 README）、静态与行为测试、官方宿主回归脚本与 JSON 报告、材质实测 JSON、真实页面截图、测试中导出的 CSS 文件、插件导出文件与带许愿收藏柜 / 存档 / 插件 / 聊天记录的作品包文件。原始材料在 `official-host-review-artifacts-0.4.0-local.22/`。

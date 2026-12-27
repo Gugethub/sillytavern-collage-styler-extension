@@ -150,7 +150,8 @@ test('stale AI responses are dropped after close and never written back into cha
   assert.match(editor, /await askAssistant\(prompt, stale\);/);
   assert.match(editor, /if \(stale\(\)\) return;\n      const message = error\?\.name === 'AbortError'/);
   assert.match(editor, /if \(stale\(\)\) return;\n      isRequesting = false;/);
-  assert.match(editor, /function close\(\) \{\n    requestSeq \+= 1;\n    sitePreview\?\.close\(\);\n    requestController\?\.abort\(\);/);
+  assert.match(editor, /function close\(\) \{\n    requestSeq \+= 1;\n[\s\S]*?if \(root\) save\(\);\n    sitePreview\?\.close\(\);\n    requestController\?\.abort\(\);/);
+  assert.match(editor, /if \(isRequesting && chatTurns\.length && chatTurns\[chatTurns\.length - 1\]\.role === 'user'\) chatTurns = chatTurns\.slice\(0, -1\);/);
   assert.match(editor, /function open\(\) \{\n    if \(isDestroyed \|\| root\) return;\n    requestSeq \+= 1;/);
   assert.match(editor, /const bodyText = await response\.text\(\);\n      if \(isStale\(\)\) throw staleRequestError\(\);/);
   assert.match(editor, /const draft = parseCodeDraft\(content\);\n      if \(isStale\(\)\) throw staleRequestError\(\);/);

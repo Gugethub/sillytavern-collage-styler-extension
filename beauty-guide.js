@@ -3,6 +3,7 @@
 
 import { newbieCardForTarget, newbieCardForSelector, PROPERTY_GLOSSARY } from './newbie-cards.js';
 import { wordBreakdown } from './target-translate.js';
+import { PLUGIN_TUTORIALS } from './plugin-system.js';
 
 const clampNumber = (value, min, max, fallback) => {
   const parsed = Number(value);
@@ -512,6 +513,12 @@ export function themeVarsCss(list) {
 
 // ---------- 教程章节 ----------
 
+const PLUGIN_CHAPTER_EXAMPLES = PLUGIN_TUTORIALS.map((tutorial) => ({
+  title: `插件示例 · ${tutorial.title}`,
+  note: `${tutorial.summary}（${tutorial.type.toUpperCase()} 插件；复制到「插件」页的新建插件或直接导入，先试运行再决定是否加入列表。示例作者：Gugethub）`,
+  code: tutorial.code,
+}));
+
 export const GUIDE_CHAPTERS = [
   {
     id: 'composition',
@@ -803,15 +810,15 @@ export const GUIDE_CHAPTERS = [
   },
   {
     id: 'ai',
-    title: '10 · 怎么对 AI 许愿，它才会教你又改对',
+    title: '10 · 怎么用许愿台，它才会教你又改对',
     summary: '把想法说成“区域 + 材质 + 颜色 + 图源 + 不要动的地方”，AI 会先读当前代码和真实页面，再给草稿和参考。不会的地方直接问它“教我怎么美化…”。',
     steps: [
       '说清楚区域：用大白话或类名都行，例如“聊天气泡 .mes_text”。',
       '说清楚想要的样子：材质（毛玻璃/纸张/金属）、颜色、图源或图床直链、圆角、要不要发光。',
       '说清楚边界：“只改消息气泡，别动顶栏和输入框”。',
       '不会就问：“教我怎么美化头像，先告诉我类名和每一步”。AI 的回复会带“参考”类名，点一下可以复制，点「说明」看它是什么。',
-      '草稿会先临时显示在真实酒馆页面，检查后点“接受并保存到作品”；不满意就丢弃。',
-      '没有配置 AI 时，工作台也会用本地目录帮你找类名、给参考代码（在“AI 许愿”里直接输入想找的区域）。',
+      'AI 写好的 CSS 草稿会先送到「临时展示台」单独试看，不写真实预览和 CSS 代码区；满意后点“放进许愿收藏柜”，再从许愿收藏柜点这一项才会送进 CSS 代码区并切回真实预览。',
+      '没有配置 AI 时，工作台也会用本地目录帮你找类名、给参考代码（在“许愿台”里直接输入想找的区域）。',
     ],
     examples: [
       {
@@ -827,8 +834,33 @@ export const GUIDE_CHAPTERS = [
     ],
   },
   {
+    id: 'plugins',
+    title: '11 · 插件工坊：CSS 做不到的移动、塞入和反色',
+    summary: '有些事 CSS 很难做到：把按钮挪到别的位置、把原有跳转按钮塞进另一个容器、做反色模式、给按钮加悬浮提示、修头像变形。这些交给「插件」页。插件只在工作台打开时临时作用于预览（真实预览和临时展示台都会生效），停用、删除或退出工作台就清理，不写酒馆文件，也不写酒馆 #customCSS。插件工坊的聊天记录和许愿台分开保存，但两边共享记忆（偏好、已确认的类名、项目上下文）。',
+    terms: [
+      { term: '插件', official: 'plugin', plain: '一小段在工作台预览里额外运行的东西：可以移动真实按钮、改样式、加提示。', code: 'api.move("#options_button", "#rightSendForm", { position: "append" });' },
+      { term: 'JS 插件', official: '.js', plain: '用 api 操作真实页面元素：移动、加样式、加提示、监听事件；停用时自动还原。', code: 'api.addStyle("#send_form { border-color: #ffb347; }");' },
+      { term: 'JSON 配置插件', official: '.json', plain: '不写代码，只写动作清单和配置；运行时读取 config 里的颜色、文字等。', code: '{"name":"输入栏主题色","config":{"accent":"#ffb347"},"actions":[{"type":"style","selector":"#send_form","styles":{"border-color":"{{accent}}"}}]}' },
+      { term: 'CSS 插件', official: '.css', plain: '直接写选择器和样式，跟 CSS 代码区类似，但可以单独启用、停用、删除和导出。', code: '#send_form { border: 1px solid #ffb347; }' },
+      { term: '临时作用', official: 'preview-only', plain: '插件只在当前工作台预览里生效；退出工作台会清理，酒馆自己的设置和 #customCSS 不会被改动。', code: '停用插件 → 按钮回到原位、样式移除' },
+      { term: '插件工坊', official: 'plugin workshop', plain: '插件页里的独立聊天：跟它说想移动什么、做什么颜色或提示，它先给插件草稿，你试运行满意后再加入插件列表。', code: '“把菜单按钮挪到右边，再加个悬浮提示”' },
+      { term: '共享记忆', official: 'shared memory', plain: '许愿台和插件工坊共用的一份小记事：你写“记住：我喜欢深蓝色”，两边都会记住。', code: '记住：主色用 #8fb7e8' },
+      { term: '导出插件', official: 'export', plain: '按类型导出：JS 存成 .js，JSON 存成格式化 .json，CSS 存成 .css；只导出当前插件自己的代码。', code: '导出 .js / .json / .css' },
+    ],
+    steps: [
+      '打开右栏「插件」页签（手机在底部导航点「插件」）。先看“只运行你自己写或信任的插件”的说明。',
+      '想直接抄作业：展开下面任意一篇插件教程，点“试运行示例”先看效果；满意再点“直接加入插件列表”。',
+      '想自己做：点“新建插件”写 JS / JSON / CSS，或点“导入插件”选 .js / .json / .css 文件。',
+      '想移动按钮、塞进容器、做反色、调颜色、加悬浮提示、修头像：在「插件工坊」里说清楚要移动什么、放到哪里、什么颜色。',
+      '插件列表里可以启用/停用、查看/编辑、导出、删除。停用或删除会立刻清理它对预览的改动；退出工作台也会清理。',
+      '插件工坊和许愿台聊天分开保存，但共享记忆：在许愿台或插件工坊里说“记住：……”，两边都能看到。',
+    ],
+    examples: PLUGIN_CHAPTER_EXAMPLES,
+    refs: ['#options_button', '#rightSendForm', '#extensionsMenuButton', '#send_form', '#chat', '.avatar img'],
+  },
+  {
     id: 'glossary',
-    title: '11 · 术语小词典（白话 ↔ 官方）',
+    title: '12 · 术语小词典（白话 ↔ 官方）',
     summary: '看到英文术语不用慌，点前面的词就能复制。',
     terms: [
       { term: '类名', official: 'class', plain: '页面元素的工种名，CSS 里写 .名字。' },
@@ -875,6 +907,10 @@ export function guideCheatSheet() {
     '常用小整段（可直接贴）：毛玻璃气泡 = background: rgba(255,255,255,.07); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.24); border-radius: 14px;',
     '常用小整段（可直接贴）：圆形金边头像 = .avatar img { border-radius: 50%; border: 2px solid #e8c27a; box-shadow: 0 0 16px rgba(232,194,122,.34); object-fit: cover; }',
     '教学回答格式：先给完整可复制 CSS 模板（每行白话注释）→ 告诉换图改第几行 → 告诉去哪看效果；再看“效果教程”和“图源与引图”章。',
+    '三层预览关系：许愿台聊天/许愿收藏柜 → 临时展示台（只试这一段临时 CSS，不是聊天台，不改真实预览和 CSS 代码区）→ 满意后“放进许愿收藏柜” → 点收藏柜里那一项送进 CSS 代码区并切回真实预览；改 CSS 代码实时作用真实预览。',
+    '插件：右栏「插件」页（手机底部导航第 4 项）导入 .js / .json / .css，或新建插件；插件只在工作台预览里临时生效，停用/删除/退出会清理，不写酒馆 #customCSS。只运行你自己写或信任的插件。',
+    '插件教程 6 篇：移动按钮、把跳转按钮塞进另一个容器、反色插件、调整插件颜色、加悬浮提示、修头像变形；每篇都有可复制、可试运行的示例。',
+    '插件工坊聊天与许愿台聊天分开保存，但共享记忆：说“记住：……”两边都会记住；插件草稿先试运行，满意后加入插件列表。',
   ].join('\n');
 }
 
@@ -1364,7 +1400,7 @@ export function localTeachReply(prompt, targets, limit = 6, context = null) {
 
   if (!matches.length) {
     return {
-      reply: `我在本地目录里没有找到和“${question}”直接对应的区域。可以换个更具体的词（例如“聊天气泡”“头像”“输入栏”“世界书”“聊天背景图”），或者打开「真实预览 → 点选当前页面区域」，直接在酒馆页面上点一下你想改的东西——点选后可以把类名直接发到代码区。`,
+      reply: `我在本地目录里没有找到和“${question}”直接对应的区域。可以换个更具体的词（例如“聊天气泡”“头像”“输入栏”“世界书”“聊天背景图”），或者打开「真实预览 → 点选当前页面区域」，直接在酒馆页面上点一下你想改的东西——点选后可以把类名直接发到代码区。如果想让按钮换位置、把跳转按钮塞进别的容器、做反色或悬浮提示，这些 CSS 很难做到，请到「插件」页看 6 篇插件教程，或在插件工坊里说明。`,
       steps: ['打开「真实预览」，点「点选当前页面区域」。', '点一下你想改的地方，面板会显示它的类名。', '点「类名发到代码区」，选择器会直接写进 CSS。'],
       references: [],
     };
@@ -1377,7 +1413,7 @@ export function localTeachReply(prompt, targets, limit = 6, context = null) {
   const references = matches.slice(0, maxRefs).map((target) => buildReference(target, target.selector === top.selector ? `最接近你想改的区域：${card?.what || note.what}` : undefined));
   const topSerial = top.serialLabel || (top.serial ? `#${String(top.serial).padStart(3, '0')}` : '');
   return {
-    reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再告诉你怎么改：\n\n最接近的是 ${topSerial ? `${topSerial} ` : ''}「${top.label}」，类名 ${top.selector}（${top.group}）。${card?.what || note.what}\n\n它在页面哪里：${card?.where || note.how}\n\n换图：${card?.imageHint || '这张卡片默认没有图片，想加图就在规则里加一行 background-image: url("https://你的图片直链");'} \n\n改完去哪看：${previewWhere}`,
+    reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再告诉你怎么改：\n\n最接近的是 ${topSerial ? `${topSerial} ` : ''}「${top.label}」，类名 ${top.selector}（${top.group}）。${card?.what || note.what}\n\n它在页面哪里：${card?.where || note.how}\n\n换图：${card?.imageHint || '这张卡片默认没有图片，想加图就在规则里加一行 background-image: url("https://你的图片直链");'} \n\n改完去哪看：${previewWhere}\n\n如果还想让按钮换位置、把跳转按钮塞进另一个容器、做反色或悬浮提示，CSS 很难做到，请到「插件」页看 6 篇插件教程或用插件工坊。`,
     steps: [
       '把下面完整 CSS 复制到「CSS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
       `换图改第 ${card?.imageLine || 3} 行：${card?.imageHint || '把 url("...") 里的地址换成你的图片直链'}。`,
