@@ -1164,6 +1164,30 @@ export const WORD_ROOTS = {
   nesw: '斜向缩放',
   ew: '横向缩放',
   ns: '纵向缩放',
+  no: '不',
+  not: '不',
+  non: '非',
+  un: '取消',
+  without: '没有',
+  with: '带',
+  is: '是',
+  has: '有',
+  have: '有',
+  only: '只',
+  all: '所有',
+  round: '圆形',
+  foreground: '前景',
+  draggable: '可拖动',
+  selectable: '可选择',
+  editable: '可编辑',
+  unchecked: '未勾选',
+  invisible: '不可见',
+  loaded: '已加载',
+  ready: '准备好',
+  failed: '失败',
+  on: '开启',
+  off: '关闭',
+  current: '当前',
 };
 
 const PHRASE_OVERRIDES = {
@@ -1340,11 +1364,60 @@ export function splitSelectorWords(selector) {
     .filter(Boolean);
 }
 
+const PREFIX_WORDS = new Set(['no', 'not', 'non', 'un', 'without', 'with', 'is', 'has', 'have']);
+const PREFIX_JOIN = {
+  no: '不', not: '不', non: '非', un: '不', without: '没有', with: '带', is: '是', has: '有', have: '有',
+};
+const PREFIX_COMBOS = {
+  'no blur': '去掉模糊',
+  'not blur': '去掉模糊',
+  'un blur': '取消模糊',
+  'no scrollbar': '去掉滚动条',
+  'un scrollbar': '取消滚动条',
+  'no wrap': '不换行',
+  'no border': '无边框',
+  'no shadow': '无阴影',
+  'no focus': '不要焦点',
+  'no icon': '无图标',
+  'no text': '无文字',
+  'no image': '无图片',
+  'no title': '无标题',
+  'no background': '无背景',
+  'no padding': '无内边距',
+  'no margin': '无外边距',
+  'with icon': '带图标',
+  'with background': '带背景',
+  'with focus': '带焦点',
+  'without icon': '没有图标',
+  'is hidden': '处于隐藏状态',
+  'is visible': '处于可见状态',
+  'is active': '处于激活状态',
+  'is open': '处于展开状态',
+  'is closed': '处于收起状态',
+  'is selected': '处于选中状态',
+  'is disabled': '处于禁用状态',
+  'is loading': '正在加载',
+  'has focus': '有焦点',
+};
+
 function translateTokens(words) {
   const unknown = [];
   const parts = [];
   const seen = new Set();
-  for (const word of words) {
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    const next = words[index + 1];
+    if (next && PREFIX_WORDS.has(word)) {
+      const comboKey = `${word} ${next}`;
+      const nextMapped = WORD_ROOTS[next] || WORD_ROOTS[next.toLowerCase()];
+      const combo = PREFIX_COMBOS[comboKey] || (nextMapped ? `${PREFIX_JOIN[word] || '不'}${nextMapped}` : '');
+      if (combo) {
+        if (!seen.has(combo)) { parts.push(combo); seen.add(combo); }
+        if (!nextMapped) unknown.push(next);
+        index += 1;
+        continue;
+      }
+    }
     const mapped = WORD_ROOTS[word] || WORD_ROOTS[word.toLowerCase()];
     if (mapped) {
       if (!seen.has(mapped)) { parts.push(mapped); seen.add(mapped); }
@@ -1431,13 +1504,51 @@ export function pageLocationForFiles(sourceFiles) {
   return `${locations.join('；')}${extra}`;
 }
 
+const PREFIX_LITERAL = {
+  no: '不加/没有', not: '不', non: '非', un: '取消', without: '没有', with: '带', is: '是', has: '有', have: '有',
+};
+// 给说明弹窗用的逐词表：每个英文词根是什么意思、哪些是前缀组合、哪些没把握。
+export function wordBreakdown(selector) {
+  const words = splitSelectorWords(selector);
+  const rows = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    const next = words[index + 1];
+    const mapped = WORD_ROOTS[word] || WORD_ROOTS[word.toLowerCase()];
+    if (next && PREFIX_WORDS.has(word)) {
+      const nextMapped = WORD_ROOTS[next] || WORD_ROOTS[next.toLowerCase()];
+      const comboKey = `${word} ${next}`;
+      const meaning = PREFIX_COMBOS[comboKey] || (nextMapped ? `${PREFIX_JOIN[word] || '不'}${nextMapped}` : '');
+      rows.push({
+        word: `${word}-${next}`,
+        meaning: meaning || `「${word}」+「${next}」`,
+        literal: `${word} = ${PREFIX_LITERAL[word] || mapped || '不认识'}，${next} = ${nextMapped || '不认识'}`,
+        guessed: !nextMapped,
+      });
+      index += 1;
+      continue;
+    }
+    if (mapped) {
+      rows.push({ word, meaning: mapped, literal: `${word} = ${mapped}`, guessed: false });
+    } else if (/^\d+$/.test(word)) {
+      rows.push({ word, meaning: `第 ${word} 个`, literal: `${word} = 第 ${word} 个`, guessed: false });
+    } else {
+      rows.push({ word, meaning: `不认识（推测是 ${word} 相关）`, literal: `${word} = 词典里没有，按原词保留`, guessed: true });
+    }
+  }
+  return rows;
+}
+
 export function translateOfficialTarget(target) {
   const selector = String(target?.selector || '');
   const result = translateSelector(selector);
   const files = Array.isArray(target?.sourceFiles) ? target.sourceFiles : [];
   const pageLocation = pageLocationForFiles(files);
+  const kindName = target?.sourceKind === 'id' ? '页面编号（id）' : target?.sourceKind === 'rule' ? '组合选择器' : '样式类名（class）';
   const guess = result.guess || files.length === 0;
   const label = `${guess ? '推测：' : ''}${result.text}`.slice(0, 96);
+  const breakdown = wordBreakdown(selector);
+  const wordText = breakdown.map((row) => `${row.word} = ${row.meaning}`).join('，');
   return {
     label,
     plain: result.text,
@@ -1446,5 +1557,7 @@ export function translateOfficialTarget(target) {
     sourceFiles: files.slice(),
     translatedWords: result.tokens,
     unknownWords: result.unknown,
+    wordBreakdown: breakdown,
+    guessedUse: `推测用途：这是官方源码静态扫描里的${kindName}，从英文词根看大概是“${result.text}”${wordText ? `（${wordText}）` : ''}；${pageLocation}。`,
   };
 }

@@ -535,6 +535,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       renderTargetCatalog();
     },
     onStatus: (message) => setStatus(message),
+    onHighlight: () => hideHighlightBar(),
     onReturn: () => { if (root && !isDestroyed) { sitePreview.open({ mode: 'inline' }); sitePreview.refreshLayout(); } },
     onFrameSwipe: (dx) => {
       if (!root || workbenchMode() !== 'mobile') return;
@@ -668,6 +669,60 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (mode === 'mobile') navigateMobileView('edit');
     if (mode === 'tablet') tabletPanelOpen = true;
   }
+  // 点了区域/卡片后优先让用户看到真实预览：手机切到“预览”页，平板收起右侧面板。
+  function focusPreviewForSelection() {
+    const mode = workbenchMode();
+    if (mode === 'mobile') navigateMobileView('canvas');
+    if (mode === 'tablet') tabletPanelOpen = false;
+    syncWorkspaceState();
+  }
+  function hideHighlightBar() {
+    const bar = root?.querySelector('[data-ve="highlight-bar"]');
+    if (!bar) return;
+    bar.hidden = true;
+    bar.dataset.state = '';
+    const text = bar.querySelector('[data-ve="highlight-text"]');
+    if (text) text.textContent = '';
+  }
+  function updateHighlightBar(result) {
+    const bar = root?.querySelector('[data-ve="highlight-bar"]');
+    if (!bar) return;
+    if (!result || !result.message) { hideHighlightBar(); return; }
+    bar.hidden = false;
+    const active = !!result.active;
+    bar.dataset.state = active ? 'active' : (result.ready === false ? 'loading' : 'missing');
+    const text = bar.querySelector('[data-ve="highlight-text"]');
+    if (text) text.textContent = String(result.message || '');
+    const next = bar.querySelector('[data-ve-action="highlight-next"]');
+    if (next) next.hidden = !active || Number(result.shown || 0) <= 1;
+    const clear = bar.querySelector('[data-ve-action="clear-highlight"]');
+    if (clear) clear.hidden = false;
+  }
+  function highlightInPreview(selector, { label = '', index = 0, quiet = false } = {}) {
+    const raw = String(selector || '').trim();
+    if (!raw) {
+      const result = { active: false, total: 0, shown: 0, index: 0, selector: '', label, message: '没有可高亮的选择器。' };
+      updateHighlightBar(result);
+      if (!quiet) setStatus(result.message, true);
+      return result;
+    }
+    const result = typeof sitePreview?.highlightSelector === 'function'
+      ? sitePreview.highlightSelector(raw, { index, label })
+      : { active: false, total: 0, shown: 0, index: 0, selector: raw, label, message: '真实预览还没有准备好；等页面显示出来后再点一次。' };
+    updateHighlightBar(result);
+    if (!quiet) setStatus(result.message || '高亮已完成。', !result.active);
+    return result;
+  }
+  function highlightComponent(component) {
+    if (!component) return null;
+    const selector = componentSelector(component);
+    if (!selector) return null;
+    return highlightInPreview(selector, { label: component.name || component.nodeLabel || '' });
+  }
+  function highlightTarget(target) {
+    if (!target) return null;
+    return highlightInPreview(target.selector, { label: target.label || '' });
+  }
 
   function imageAssets() {
     try {
@@ -726,6 +781,20 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     setStatus(ok ? `已复制到剪贴板：${text.length > 50 ? `${text.slice(0, 50)}…` : text}` : '复制失败；请长按或手动选中文字复制。', !ok);
   }
 
+  async function copySelectorFromButton(button) {
+    const text = String(button?.dataset?.veSelector || '');
+    if (!text) { setStatus('没有可复制的选择器。', true); return; }
+    const ok = await copyTextToClipboard(text, { document, navigator: window.navigator });
+    const flag = button.querySelector('.cue-ve-selector-copied');
+    if (flag) flag.hidden = !ok;
+    button.classList.toggle('is-copied', ok);
+    window.setTimeout(() => {
+      if (!button.isConnected) return;
+      button.classList.remove('is-copied');
+      if (flag) flag.hidden = true;
+    }, 1600);
+    setStatus(ok ? `已复制选择器原文：${text}` : '复制失败；请长按选择器手动复制。', !ok);
+  }
   function sendSelectionToCode(selection) {
     const selector = safeSelector(selection?.selector);
     if (!selector) { setStatus('没有拿到可用的类名，请重新点选页面元素。', true); return; }
@@ -1009,6 +1078,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const glossary = Array.isArray(info.glossary) ? info.glossary : [];
     const sourceFiles = Array.isArray(info.sourceFiles) ? info.sourceFiles : [];
     const sourceLine = sourceFiles.length ? sourceFiles.join('、') : '来源文件没有记录（可能是脚本动态拼出来的）';
+    const breakdown = Array.isArray(info.wordBreakdown) ? info.wordBreakdown : [];
+    const hierarchy = info.hierarchy || null;
+    const writeWhere = Array.isArray(info.writeWhere) ? info.writeWhere : [];
+    const bugFixes = Array.isArray(info.bugFixes) ? info.bugFixes : [];
+    const breakdownCopy = breakdown.map((row) => `${row.word} = ${row.meaning}（${row.literal}${row.guessed ? '；这个词不确定' : ''}）`).join('\n');
+    const hierarchyCopy = hierarchy ? `优先级约 ${hierarchy.specificity}：${hierarchy.text}\n${hierarchy.important}` : '';
     return `<div class="cue-ve-modal cue-ve-info-modal" role="dialog" aria-modal="true" aria-label="${escapeHTML(info.title)} 的说明">
       <header class="cue-ve-modal-head">
         <div><span class="cue-ve-eyebrow">${escapeHTML(info.group)} · 页面位置说明</span><h2>${escapeHTML(info.title)}</h2></div>
@@ -1021,11 +1096,15 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
           ${info.where ? `<p class="cue-ve-info-where"><strong>长在哪：</strong>${escapeHTML(info.where)}</p>` : ''}
           ${info.pageLocation ? `<p class="cue-ve-info-official"><strong>页面位置：</strong>${escapeHTML(info.pageLocation)}</p>` : ''}
           <p class="cue-ve-info-official"><strong>官方叫法：</strong>CSS 选择器（selector）</p>
-          <div class="cue-ve-info-selector"><code>${escapeHTML(info.selector)}</code><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(info.selector)}">复制选择器</button></div>
+          <div class="cue-ve-info-selector"><code>${escapeHTML(info.selector)}</code><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(info.selector)}">复制选择器</button><button type="button" class="cue-ve-button" data-ve-action="highlight-target" data-ve-target-id="${escapeHTML(target.id)}">在预览里高亮这块</button></div>
           <p class="cue-ve-info-live">${escapeHTML(info.liveNote)}</p>
         </section>
         <section><h3>来源 / 官方说明</h3><p>${escapeHTML(info.official)}</p>${target.source === 'official-source' ? `<p class="cue-ve-info-official"><strong>来源文件：</strong>${escapeHTML(sourceLine)}</p>` : ''}</section>
         <section><h3>怎么用（照着做）</h3><ol>${info.how.map((step) => `<li>${escapeHTML(step)}</li>`).join('')}</ol></section>
+        ${breakdown.length ? `<section class="cue-ve-info-words"><h3>逐词拆开看（这个类名每个英文词是什么意思）</h3>${info.guessedUse ? `<p class="cue-ve-info-official"><strong>${escapeHTML(info.guessedUse)}</strong></p>` : ''}<div class="cue-ve-word-list">${breakdown.map((row) => `<div class="cue-ve-word-row${row.guessed ? ' is-guessed' : ''}"><code>${escapeHTML(row.word)}</code><strong>${escapeHTML(row.meaning)}</strong><small>${escapeHTML(row.literal)}${row.guessed ? ' · 词典里没把握，按原词保留' : ''}</small></div>`).join('')}</div><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(breakdownCopy)}">复制逐词解释</button></div></section>` : ''}
+        ${hierarchy ? `<section class="cue-ve-info-hierarchy"><h3>层级与优先级（会不会被别的样式盖住）</h3><p><strong>大概权重：</strong>${escapeHTML(String(hierarchy.specificity))}</p><p>${escapeHTML(hierarchy.text)}</p><p><strong>要不要 !important：</strong>${escapeHTML(hierarchy.important)}</p><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(hierarchyCopy)}">复制这段层级说明</button></div></section>` : ''}
+        ${writeWhere.length ? `<section class="cue-ve-info-where-to-write"><h3>写在哪里合适（写哪一层、怎么写）</h3><div class="cue-ve-effect-list">${writeWhere.map((item) => `<article class="cue-ve-effect-item"><h4>${escapeHTML(item.title || '写法')}</h4><p>${escapeHTML(item.text || '')}</p>${item.code ? `<pre class="cue-ve-code-block"><code>${escapeHTML(item.code)}</code></pre><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(item.code)}">复制这段代码</button></div>` : ''}</article>`).join('')}</div></section>` : ''}
+        ${bugFixes.length ? `<section class="cue-ve-info-bugs"><h3>用了之后出 bug 怎么调</h3><div class="cue-ve-effect-list">${bugFixes.map((item) => `<article class="cue-ve-effect-item"><h4>${escapeHTML(item.title || '常见问题')}</h4><p><strong>现象：</strong>${escapeHTML(item.symptom || '')}</p><p><strong>怎么排查和改回来：</strong>${escapeHTML(item.fix || '')}</p>${item.code ? `<pre class="cue-ve-code-block"><code>${escapeHTML(item.code)}</code></pre><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(item.code)}">复制这段修复代码</button></div>` : ''}</article>`).join('')}</div></section>` : ''}
         ${effects.length ? `<section class="cue-ve-info-effects"><h3>能改成什么样（${effects.length} 个效果，代码可直接复制）</h3><div class="cue-ve-effect-list">${effects.map((effect, index) => `<article class="cue-ve-effect-item"><h4>${escapeHTML(effect.name || `效果 ${index + 1}`)}</h4>${effect.note ? `<p>${escapeHTML(effect.note)}</p>` : ''}<pre class="cue-ve-code-block"><code>${escapeHTML(effect.code || '')}</code></pre><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-copy="${escapeHTML(effect.code || '')}">复制这段代码</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="append-effect-code" data-target-id="${escapeHTML(target.id)}" data-index="${index}">追加到代码区并预览</button></div></article>`).join('')}</div></section>` : ''}
         <section class="cue-ve-info-image"><h3>图怎么换</h3><p>${escapeHTML(info.imageHint || '这张卡片默认没有图片；在规则里加一行 background-image: url("https://你的图片直链"); 就能换图。')}</p>${card?.css ? `<p class="cue-ve-image-hint"><strong>换图改第 ${escapeHTML(String(info.imageLine || 1))} 行</strong>（下面带注释的完整 CSS 里找“换图改这一行”）。</p><pre class="cue-ve-code-block"><code>${escapeHTML(card.css)}</code></pre><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(card.css)}">复制带注释的完整 CSS</button></div>` : ''}</section>
         ${pitfalls.length ? `<section class="cue-ve-info-pitfalls"><h3>常见翻车（新手最容易踩的坑）</h3><ul class="cue-ve-pitfalls">${pitfalls.map((item) => `<li>${escapeHTML(item)}</li>`).join('')}</ul></section>` : ''}
@@ -1299,6 +1378,14 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
             </div>
             <span class="cue-ve-site-coverage" data-ve="site-coverage">正在检测当前酒馆页面…</span>
           </div>
+          <div class="cue-ve-highlight-bar" data-ve="highlight-bar" role="status" hidden>
+            <span class="cue-ve-highlight-dot" aria-hidden="true"></span>
+            <span class="cue-ve-highlight-text" data-ve="highlight-text"></span>
+            <div class="cue-ve-highlight-actions">
+              <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="highlight-next">下一处</button>
+              <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="clear-highlight">取消高亮</button>
+            </div>
+          </div>
           <div class="cue-ve-canvas">
             <div class="cue-ve-live-stage" data-ve="live-stage">
               <div class="cue-ve-live-fallback">预览区正在准备同源真实酒馆页面…</div>
@@ -1331,6 +1418,10 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     return element;
   }
 
+  function selectorLineHTML(selector, label = '') {
+    const text = String(selector || '');
+    return `<span class="cue-ve-selector-line"><button type="button" class="cue-ve-selector-chip" data-ve-action="copy-selector" data-ve-selector="${escapeHTML(text)}" title="点击复制选择器原文：${escapeHTML(text)}"><code>${escapeHTML(text)}</code><em class="cue-ve-selector-copied" hidden>已复制</em></button><button type="button" class="cue-ve-mini-button" data-ve-action="send-selector-to-code" data-ve-selector="${escapeHTML(text)}" data-ve-label="${escapeHTML(label || text)}">发到代码区</button></span>`;
+  }
   function renderComponentList() {
     const list = root?.querySelector('[data-ve="component-list"]');
     if (!list) return;
@@ -1352,10 +1443,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     list.innerHTML = `<label class="cue-ve-search cue-ve-component-search">项目已添加内容<input type="search" data-ve-field="component-search" value="${escapeHTML(componentQuery)}" placeholder="按名称或选择器查找"></label>
       <div class="cue-ve-component-items">${shown.map((component) => {
       const target = TARGET_BY_ID.get(component.targetId);
-      const scopeLabel = component.scope === 'current' ? '仅刚才点选的一处' : component.scope === 'same-message' ? component.sameRoleLabel || '同类消息' : '所有匹配位置';
-      const pseudoLabel = component.pseudoElement === 'before' ? '前置装饰' : component.pseudoElement === 'after' ? '后置装饰' : '元素本体';
-      return `<div class="cue-ve-component-row${component.id === current.selectedId ? ' is-selected' : ''}">
-        <button type="button" class="cue-ve-component-select" data-ve-action="select-component" data-ve-id="${escapeHTML(component.id)}"><strong>${escapeHTML(component.name)}</strong><small>${escapeHTML(target?.label || '页面点选元素')} · ${escapeHTML(scopeLabel)} · ${escapeHTML(pseudoLabel)} · 顺序 ${component.priority}</small></button>
+      const scopeText = component.scope === 'current' ? '只改刚才点选的那一处' : component.scope === 'same-message' ? `只改${component.sameRoleLabel || '同类消息'}` : '所有匹配到的位置';
+      const objectText = component.pseudoElement === 'before' ? '在元素前面加装饰（::before）' : component.pseudoElement === 'after' ? '在元素后面加装饰（::after）' : '元素本身';
+      const selector = componentSelector(component) || componentBaseSelector(component);
+      return `<div class="cue-ve-component-row${component.id === current.selectedId ? ' is-selected' : ''}" data-ve-action="select-component" data-ve-id="${escapeHTML(component.id)}">
+        <button type="button" class="cue-ve-component-select" data-ve-action="select-component" data-ve-id="${escapeHTML(component.id)}"><strong>${escapeHTML(component.name)}</strong><small>${escapeHTML(target?.label || '页面点选元素')}</small><small class="cue-ve-component-plain">影响范围：${escapeHTML(scopeText)}｜改的是：${escapeHTML(objectText)}｜优先级 ${escapeHTML(String(component.priority))}（数字越小越先写，越容易被后面的覆盖）</small></button>
+        ${selector ? selectorLineHTML(selector, component.name) : ''}
         <button type="button" class="cue-ve-remove" data-ve-action="remove-component" data-ve-id="${escapeHTML(component.id)}" aria-label="移除 ${escapeHTML(component.name)}">×</button>
       </div>`;
       }).join('') || '<p class="cue-ve-empty">项目里没有匹配内容。</p>'}</div>
@@ -1439,12 +1532,26 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     container.innerHTML = `<div class="cue-ve-catalog-result-count">显示 ${(catalogPage - 1) * pageSize + 1}–${Math.min(catalogPage * pageSize, filtered.length)} / ${filtered.length} 项</div>
       ${Array.from(groups, ([group, targets], index) => `<details class="cue-ve-target-group"${query || index === 0 ? ' open' : ''}>
       <summary>${escapeHTML(group)}<span>${targets.length}</span></summary>
-      <div class="cue-ve-target-group-items">${targets.map((target) => `<div class="cue-ve-target-row">
-        <button type="button" class="cue-ve-target-add" data-ve-action="add-target" data-ve-target-id="${escapeHTML(target.id)}" ${currentIds.has(target.id) ? 'disabled' : ''}>
-          <strong>${escapeHTML(target.label)}</strong><small>${currentIds.has(target.id) ? '已在项目中' : target.source === 'official-source' ? '固定官方源码静态候选 · 未逐项验证' : siteCoverageMeasured ? (sitePreview.isTargetVisible(target.id) ? '当前页可见 · 点此添加' : '当前页未见 · 仍可编辑') : '点此添加'}</small><code>${escapeHTML(target.selector)}</code>${sourceNote(target)}
-        </button>
-        <button type="button" class="cue-ve-target-info-button" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(target.id)}" aria-label="查看 ${escapeHTML(target.label)} 的详细说明">说明</button>
-      </div>`).join('')}</div>
+      <div class="cue-ve-target-group-items">${targets.map((target) => {
+        const added = currentIds.has(target.id);
+        const status = added
+          ? '已在项目中 · 点一下选中并高亮'
+          : target.source === 'official-source'
+            ? (target.guess ? '官方源码候选（推测）· 点此添加并高亮' : '官方源码候选 · 点此添加并高亮')
+            : siteCoverageMeasured
+              ? (sitePreview.isTargetVisible(target.id) ? '当前页可见 · 点此添加并高亮' : '当前页未见 · 仍可添加并高亮')
+              : '点此添加并高亮';
+        const where = target.pageLocation || target.group || '酒馆页面';
+        return `<div class="cue-ve-target-row${added ? ' is-added' : ''}" data-ve-action="add-target" data-ve-target-id="${escapeHTML(target.id)}">
+          <div class="cue-ve-target-main">
+            <strong>${escapeHTML(target.label)}</strong>
+            <small class="cue-ve-target-status">${escapeHTML(status)}</small>
+            <small class="cue-ve-target-where">在哪：${escapeHTML(where)}</small>
+          </div>
+          <div class="cue-ve-target-actions">${selectorLineHTML(target.selector, target.label)}<button type="button" class="cue-ve-target-info-button" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(target.id)}" aria-label="查看 ${escapeHTML(target.label)} 的详细说明">说明</button></div>
+          ${sourceNote(target)}
+        </div>`;
+      }).join('')}</div>
     </details>`).join('')}
       <div class="cue-ve-pagination"><button type="button" data-ve-action="catalog-page" data-page="${Math.max(1, catalogPage - 1)}" ${catalogPage <= 1 ? 'disabled' : ''}>上一页</button><span>${catalogPage}/${pageCount}</span><button type="button" data-ve-action="catalog-page" data-page="${Math.min(pageCount, catalogPage + 1)}" ${catalogPage >= pageCount ? 'disabled' : ''}>下一页</button></div>`;
   }
@@ -1986,13 +2093,15 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function selectComponent(componentId) {
     const current = project();
-    if (!current.components.some((item) => item.id === componentId)) return;
+    const component = current.components.find((item) => item.id === componentId);
+    if (!component) return;
     if (pendingSuggestion?.componentId !== componentId) pendingSuggestion = null;
     current.selectedId = componentId;
     current.selectedDecorationId = '';
-    focusEditorForSelection();
     save();
     renderAll();
+    focusPreviewForSelection();
+    highlightComponent(component);
   }
 
   function updateComponentSetting(key, value) {
@@ -2026,7 +2135,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       && safeSelector(item.currentElementSelector) === currentElementSelector);
     if (existing) {
       selectComponent(existing.id);
-      setStatus(`“${existing.name}”已经在项目中，已选中它。`);
+      setStatus(`“${existing.name}”已经在项目中，已选中并在真实预览里高亮它。`);
       return;
     }
     if (current.components.length >= MAX_COMPONENTS) {
@@ -2048,10 +2157,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     current.components.push(component);
     current.selectedId = component.id;
     current.selectedDecorationId = '';
-    focusEditorForSelection();
     save();
     renderAll();
-    setStatus(`已添加“${component.name}”；右侧可编辑 ${PROPERTY_COUNT} 项属性，改动会实时生成 CSS。`);
+    focusPreviewForSelection();
+    const highlighted = highlightComponent(component);
+    setStatus(`已添加“${component.name}”；${highlighted?.message || `右侧可编辑 ${PROPERTY_COUNT} 项属性，改动会实时生成 CSS。`}`);
   }
 
   function removeComponent(componentId) {
@@ -2683,6 +2793,26 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
     if (action === 'close-modal') return void closeModal();
     if (action === 'open-guide') return void openGuide(button.dataset.veChapter || '');
     if (action === 'open-target-info') return void openTargetInfo(button.dataset.veTargetId);
+    if (action === 'copy-selector') return void copySelectorFromButton(button);
+    if (action === 'send-selector-to-code') return sendSelectionToCode({ selector: button.dataset.veSelector || '', targetLabel: button.dataset.veLabel || '' });
+    if (action === 'highlight-target') {
+      const target = TARGET_BY_ID.get(String(button.dataset.veTargetId || ''));
+      closeModal();
+      if (target) { focusPreviewForSelection(); highlightTarget(target); }
+      return;
+    }
+    if (action === 'highlight-next') {
+      const result = typeof sitePreview?.highlightNext === 'function' ? sitePreview.highlightNext() : { active: false, message: '真实预览还没有准备好。' };
+      if (result.active) { updateHighlightBar(result); setStatus(result.message || '已切到下一处。'); }
+      else { hideHighlightBar(); setStatus(result.message || '当前没有正在高亮的类名。'); }
+      return;
+    }
+    if (action === 'clear-highlight') {
+      if (typeof sitePreview?.clearHighlight === 'function') sitePreview.clearHighlight({ notify: true });
+      hideHighlightBar();
+      setStatus('已取消预览高亮。');
+      return;
+    }
     if (action === 'open-templates') return void openTemplates();
     if (action === 'apply-template') return void applyTemplate(button.dataset.templateId);
     if (action === 'append-effect-code') {

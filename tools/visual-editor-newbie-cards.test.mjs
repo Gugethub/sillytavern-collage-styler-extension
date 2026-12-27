@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { WORD_ROOTS, translateSelector, translateOfficialTarget, pageLocationForFiles } from '../target-translate.js';
+import { WORD_ROOTS, translateSelector, translateOfficialTarget, pageLocationForFiles, wordBreakdown } from '../target-translate.js';
 import { NEWBIE_CARDS, NEWBIE_CARD_COUNT, NEWBIE_CARD_BY_SELECTOR, PROPERTY_GLOSSARY, newbieCardForTarget, newbieCardForSelector, genericCardForTarget } from '../newbie-cards.js';
 import { NEWBIE_TEMPLATES, NEWBIE_TEMPLATE_COUNT, templateById, appendTemplateToCss } from '../newbie-templates.js';
 import { TARGETS, TARGET_BY_ID, CURATED_TARGET_COUNT, OFFICIAL_SOURCE_TARGET_COUNT } from '../target-index.js';
@@ -261,4 +261,101 @@ test('validateCodeDraft accepts template/imageLine/imageHint/previewWhere and ca
   assert.equal(empty.template, '');
   assert.equal(empty.imageLine, '');
   assert.equal(empty.previewWhere, '');
+});
+
+
+test('local.18 prefix words translate correctly and wordBreakdown explains each part', () => {
+  assert.equal(translateSelector('.no-blur').text, '去掉模糊');
+  assert.equal(translateSelector('.no-blur-text').text, '去掉模糊文字');
+  assert.equal(translateSelector('.is-hidden').text, '处于隐藏状态');
+  assert.equal(translateSelector('.without-icon').text, '没有图标');
+  assert.equal(translateSelector('.noBlur').text, '去掉模糊');
+  const rows = wordBreakdown('.no-blur');
+  assert.equal(rows[0].word, 'no-blur');
+  assert.equal(rows[0].meaning, '去掉模糊');
+  assert.ok(rows[0].literal.includes('no = 不加/没有') && rows[0].literal.includes('blur = 模糊'));
+  assert.equal(rows[0].guessed, false);
+  const official = translateOfficialTarget({ selector: '.no-blur', sourceFiles: ['public/scripts/foo.js'] });
+  assert.equal(official.label, '去掉模糊');
+  assert.ok(official.guessedUse.startsWith('推测用途：'));
+  assert.ok(Array.isArray(official.wordBreakdown) && official.wordBreakdown.length === 1);
+});
+
+test('generic newbie cards are built per selector and include plain scope notes', () => {
+  const noBlur = TARGETS.find((target) => target.selector === '.no-blur');
+  assert.ok(noBlur, 'official source should include .no-blur');
+  const noBlurCard = genericCardForTarget(noBlur);
+  assert.ok(noBlurCard.what.includes('去掉模糊'));
+  assert.ok(noBlurCard.what.includes('生效范围：'));
+  assert.ok(noBlurCard.wordBreakdown && noBlurCard.wordBreakdown.length >= 1);
+  assert.ok(noBlurCard.guessedUse.includes('推测用途'));
+  const avatar = TARGETS.find((target) => target.selector.includes('avatar') && target.source === 'official-source');
+  assert.ok(avatar);
+  const avatarCard = genericCardForTarget(avatar);
+  assert.notEqual(avatarCard.what, noBlurCard.what, 'two different selectors must not get the same template sentence');
+  assert.notEqual(avatarCard.effects[0].name, noBlurCard.effects[0].name, 'effects should depend on selector structure');
+  const mesText = newbieCardForSelector('.mes_text');
+  assert.ok(mesText.what.includes('文字本身'));
+  assert.ok(mesText.what.includes('.mes'));
+  assert.ok(mesText.what.includes('生效范围：'));
+  assert.ok(mesText.scopeNote && mesText.scopeNote.includes('父级'));
+});
+
+test('describeTarget returns per-selector word breakdown, hierarchy, where to write and bug fixes', () => {
+  const target = TARGETS.find((item) => item.selector === '.no-blur');
+  assert.ok(target);
+  const info = guide.describeTarget(target);
+  assert.ok(info.what.includes('去掉模糊'));
+  assert.ok(info.wordBreakdown && info.wordBreakdown.length >= 1);
+  assert.ok(info.guessedUse.includes('推测用途'));
+  assert.ok(info.hierarchy && typeof info.hierarchy.specificity === 'number' && info.hierarchy.text.length > 10 && info.hierarchy.important.length > 10);
+  assert.ok(Array.isArray(info.writeWhere) && info.writeWhere.length >= 3);
+  assert.ok(info.writeWhere.every((item) => item.title && item.text));
+  assert.ok(Array.isArray(info.bugFixes) && info.bugFixes.length >= 6);
+  const titles = info.bugFixes.map((item) => item.title).join(' ');
+  for (const keyword of ['字看不清', '盖住', '溢出', '点不到', '影响', '夜间', '没反应', '图片']) {
+    assert.ok(titles.includes(keyword), `bug fixes should cover ${keyword}`);
+  }
+  assert.ok(info.bugFixes.every((item) => item.symptom && item.fix && item.code && item.code.includes('{')));
+  for (const sample of [target, TARGETS.find((item) => item.selector === '.mes_text'), TARGETS.find((item) => item.selector === '#bg1')]) {
+    const described = guide.describeTarget(sample);
+    assert.ok(!/undefined/.test(JSON.stringify(described)), `describeTarget produced undefined for ${sample.selector}`);
+  }
+});
+
+test('local.18 editor wires real preview highlight, selector chips, and detailed info modal sections', () => {
+  for (const snippet of [
+    /function highlightInPreview\(selector/,
+    /sitePreview\.highlightSelector\(raw/,
+    /sitePreview\.highlightNext\(\)/,
+    /sitePreview\.clearHighlight\(\{ notify: true \}\)/,
+    /function focusPreviewForSelection\(\)/,
+    /function copySelectorFromButton\(button\)/,
+    /data-ve="highlight-bar"/,
+    /data-ve-action="highlight-next"/,
+    /data-ve-action="clear-highlight"/,
+    /data-ve-action="copy-selector"/,
+    /data-ve-action="send-selector-to-code"/,
+    /data-ve-action="highlight-target"/,
+    /cue-ve-selector-chip/,
+    /cue-ve-selector-copied/,
+    /影响范围：/,
+    /数字越小越先写/,
+    /在预览里高亮这块/,
+    /逐词拆开看/,
+    /层级与优先级/,
+    /写在哪里合适/,
+    /用了之后出 bug 怎么调/,
+  ]) {
+    assert.match(editor, snippet, `visual-editor.js should match ${snippet}`);
+  }
+  assert.match(read('site-preview.js'), /HIGHLIGHT_ID/);
+  assert.match(read('site-preview.js'), /function highlightSelector\(selector/);
+  assert.match(read('site-preview.js'), /function highlightNext\(\)/);
+  assert.match(read('site-preview.js'), /function clearHighlight/);
+  assert.match(read('site-preview.js'), /当前预览里没找到它/);
+  assert.match(styles, /\.cue-ve-selector-chip code/);
+  assert.match(styles, /background: #ffffff !important/);
+  assert.match(styles, /\.cue-ve-highlight-bar/);
+  assert.match(styles, /\.cue-ve-word-row/);
 });

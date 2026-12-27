@@ -2,6 +2,7 @@
 // 这里全部是纯数据和纯函数，不读写酒馆设置，也不执行任何外部代码。
 
 import { newbieCardForTarget, newbieCardForSelector, PROPERTY_GLOSSARY } from './newbie-cards.js';
+import { wordBreakdown } from './target-translate.js';
 
 const clampNumber = (value, min, max, fallback) => {
   const parsed = Number(value);
@@ -925,6 +926,62 @@ export function exampleCss(target) {
   return `/* ${label} */\n${selector} {\n  background-color: rgba(143, 183, 232, 0.12);\n  border: 1px solid rgba(255,255,255,.22);\n  border-radius: 12px;\n  padding: 8px 12px;\n}`;
 }
 
+// 给单个类名的“说明”弹窗用：层级与优先级、建议写在哪、出 bug 怎么调。
+function selectorHierarchy(selector, source) {
+  const text = String(selector || '');
+  const first = text.split(',')[0].trim();
+  const hasRoot = /(^|[\s>+~])(:root|html)\b/.test(first);
+  const ids = (first.match(/#[A-Za-z_][\w-]*/g) || []).length;
+  const classes = (first.match(/\.[A-Za-z_][\w-]*|\[[^\]]+\]|:(?!:)[A-Za-z-]+/g) || []).length;
+  const pseudo = (first.match(/::[A-Za-z-]+/g) || [])[0] || '';
+  const bareElements = (first.replace(/#[A-Za-z_][\w-]*|\.[A-Za-z_][\w-]*|\[[^\]]+\]|::?[A-Za-z-]+(\([^)]*\))?/g, ' ').match(/\b[a-z][a-z0-9-]*\b/gi) || []).length;
+  const specificity = Math.min(999, ids * 100 + classes * 10 + bareElements + (pseudo ? 1 : 0));
+  let textOut;
+  if (hasRoot) {
+    textOut = ':root 是页面最顶层的变量层，优先级最低（约 0,1,0）。它只适合放 --变量（例如 --font-main: "Noto Serif SC", serif;），具体元素用 var(--变量) 去取；直接把 color / background 写在 :root 上，不会改到具体元素。';
+  } else if (pseudo) {
+    textOut = `带伪元素 ${pseudo}，优先级按前面的主体再加一层伪元素（约 ${specificity}）。伪元素是“画在元素里面的装饰层”，改它的颜色/图片只影响装饰本身，改元素本身的大小和位置要写回主体。`;
+  } else if (ids) {
+    textOut = `含 #编号，优先级偏高（约 ${specificity}），通常能压过只用 class 的规则。想覆盖它，写得更具体（带上父级 #id）或临时加 !important。`;
+  } else if (classes) {
+    textOut = `只用 class / 伪类，优先级中等（约 ${specificity}）。会被更具体的选择器（例如 #chat .mes .mes_text）或后写的同权重规则覆盖。`;
+  } else {
+    textOut = `元素选择器，优先级最低（约 ${specificity}）。很容易被 class / #id 规则盖过，只建议在 body / html 这种全局层用。`;
+  }
+  let important = '一般不需要 !important；只有你的规则被更具体的选择器或宿主内联样式压住时，才临时加。';
+  if (hasRoot) important = ':root 里只放 --变量，不需要 !important。';
+  else if (source === 'official-source') important = '官方候选可能被宿主默认样式或主题覆盖：先在预览里试，不生效再写得更具体或加 !important。';
+  return { specificity, text: textOut, important, pseudoElement: pseudo, hasRoot, hasId: ids > 0 };
+}
+function selectorWriteWhere(target, card, hierarchy) {
+  const selector = target.selector;
+  const example = exampleCss(target);
+  const items = [
+    { title: '工作台 → CSS / JS 代码（最常用）', text: `把 ${selector} { … } 写进代码区，预览会立刻变化。下面这段可以直接复制，改颜色就能用。`, code: example },
+    { title: '工作台 → 配方与属性（不想手写时）', text: `先点“加入项目”，再到右侧“配方与属性”调颜色、材质、圆角、边距；工作台会自动生成 CSS，不用自己拼选择器。` },
+  ];
+  if (hierarchy.hasRoot) {
+    items.push({ title: ':root 变量的正确写法', text: '变量写在代码区最上面，具体元素再用 var() 引用；这样以后换字体/换主色只改一处。', code: `/* 全站变量（作者：Gugethub） */\n:root {\n  --cue-font: "Noto Serif SC", serif; /* 全站字体 */\n  --cue-gold: #e8c27a; /* 主题金色 */\n}\n\nbody {\n  font-family: var(--cue-font);\n  color: var(--cue-gold);\n}` });
+  }
+  items.push({ title: '酒馆 → 用户设置 → 自定义 CSS（最终使用）', text: '在工作台确认满意后，把导出的 CSS 自己粘贴到酒馆的“自定义 CSS”里。插件只把预览临时注入工作台，不会改你的酒馆设置。' });
+  if (target.source === 'official-source') {
+    items.push({ title: '官方源码候选：先确认再用', text: '这是从官方源码静态扫出来的候选，当前页面不一定用到了它。先点“在预览里高亮”，预览里真的框出来、或者先在真实预览里打开对应面板，再加入项目。' });
+  }
+  return items;
+}
+function selectorBugFixes(target) {
+  const s = target.selector;
+  return [
+    { title: '字看不清 / 对比度太低', symptom: '背景变亮或变透明后，文字糊在背景里。', fix: '给文字一个明确的颜色，必要时加一点文字阴影；不要只调背景。', code: `${s} {\n  color: #ffffff; /* 深底用浅字；浅底改成 #222222 */\n  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); /* 让字从背景里跳出来 */\n}` },
+    { title: '被别的东西盖住 / 盖住了按钮', symptom: '改了 z-index 或加了背景层后，按钮点不到、内容看不见。', fix: '先确认是不是自己把层级写太高；装饰层不要抢点击，用 pointer-events: none；内容层才用 z-index。', code: `/* 装饰层：只负责好看，不挡点击 */\n${s}::before {\n  pointer-events: none; /* 鼠标/手指能点穿到下面 */\n  z-index: 0;\n}\n\n/* 内容层：放在装饰层上面 */\n${s} {\n  position: relative;\n  z-index: 1;\n}` },
+    { title: '手机上溢出 / 横向滚动', symptom: '桌面看着正常，手机右边多出一条横向滚动条。', fix: '不要写死 width；改成 max-width: 100% + box-sizing: border-box，长文字允许换行。', code: `@media (max-width: 768px) {\n  ${s} {\n    max-width: 100%; /* 不超过屏幕 */\n    box-sizing: border-box; /* 内边距算进宽度里 */\n    overflow-wrap: anywhere; /* 长链接/长单词也换行 */\n  }\n}` },
+    { title: '按钮点不到 / 点不动', symptom: '按钮还在，但手指或鼠标点下去没反应。', fix: '检查是不是写了 pointer-events: none、opacity: 0 或 display: none；隐藏按钮前先想清楚还要不要点。', code: `${s} {\n  pointer-events: auto; /* 恢复可点击 */\n  opacity: 1; /* 不要透明到看不见 */\n  visibility: visible;\n}` },
+    { title: '影响到了别的区域', symptom: '只想改这一个地方，结果别的按钮/面板也一起变了。', fix: '把选择器写具体：带上父级 id 或 class，缩小范围；改之前先点“在预览里高亮”看看一共命中几处。', code: `/* 范围太宽：${s} 会命中所有同名元素 */\n/* 缩小范围：在它前面加上所在面板的父级 */\n#chat ${s} {\n  /* 只改聊天区里的那一份 */\n}` },
+    { title: '夜间 / 日间某一模式失效', symptom: '一个主题好看，切到另一个主题后文字看不见或底色没变。', fix: '不要依赖主题自带的变量去猜颜色；给你改的区域写明确的 color 和 background，并在预览里分别切换主题检查。', code: `${s} {\n  background: #15151c !important; /* 明确底色，不跟主题变量跑 */\n  color: #f2eee6 !important; /* 明确字色 */\n}` },
+    { title: '改了没反应', symptom: '代码写进去了，预览一点变化都没有。', fix: '先点“在预览里高亮”：没找到说明当前页面没有这个元素（可能需要先打开某个面板）；找到了但没变化，说明被更具体的选择器压住，写具体一点或加 !important。', code: `/* 先确认选择器写对，再用更高优先级覆盖 */\n${s} {\n  background: #15151c !important;\n}` },
+    { title: '图片不显示 / 换设备失效', symptom: '预览里图出来了，发给别人或换手机就没了。', fix: '不要用 blob: 或电脑本地路径；用能公开访问的 https 直链，或在扩展里导入本地图源（导出时会内嵌成 data:image）。', code: `${s} {\n  background-image: url("https://你的图床直链.jpg"); /* 必须是 https 直链 */\n  background-size: cover;\n  background-position: center;\n}` },
+  ];
+}
 export function describeTarget(target, { live } = {}) {
   if (!target) return null;
   const group = String(target.group || '');
@@ -962,14 +1019,24 @@ export function describeTarget(target, { live } = {}) {
   }
   const card = newbieCardForTarget(target);
   const plainWhat = card?.what || what;
+  const breakdown = Array.isArray(target.wordBreakdown) && target.wordBreakdown.length ? target.wordBreakdown : wordBreakdown(target.selector);
+  const guessedUse = target.guessedUse || (source === 'official-source'
+    ? `推测用途：这是官方源码静态扫描里的候选，从英文词根看大概和“${target.plain || target.label || target.selector}”有关，实际是否显示要看你当前打开的面板。`
+    : '');
+  const hierarchy = selectorHierarchy(target.selector, source);
   return {
     title: target.label,
     selector: target.selector,
     group,
     source,
     official,
-    what: source === 'official-source' ? plainWhat : what,
+    what: source === 'curated' && card ? `${plainWhat}（${note.what}）` : plainWhat,
     plainWhat,
+    wordBreakdown: breakdown,
+    guessedUse,
+    hierarchy,
+    writeWhere: selectorWriteWhere(target, card, hierarchy),
+    bugFixes: selectorBugFixes(target),
     where: card?.where || '',
     how,
     example: exampleCss(target),

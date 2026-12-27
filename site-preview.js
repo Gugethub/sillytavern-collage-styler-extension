@@ -3,6 +3,7 @@ import { copyTextToClipboard } from './beauty-guide.js';
 
 const PREVIEW_STYLE_ID = 'cue-collage-visual-live-preview-style';
 const OUTLINE_ID = 'cue-ve-live-pick-outline';
+const HIGHLIGHT_ID = 'cue-ve-live-highlight-layer';
 const PREVIEW_HASH = '#cue-st-preview';
 const READY_TIMEOUT = 45000;
 const SWIPE_BLOCK_SELECTOR = 'input, textarea, select, button, a, summary, [contenteditable=""], [contenteditable="true"], [role="slider"], [role="scrollbar"], [role="tab"], [role="tablist"], [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="option"], [role="spinbutton"], [role="menuitem"]';
@@ -109,7 +110,7 @@ function previewUrl() {
  * iframe 里的顶栏、侧栏、抽屉、弹窗、页面切换都是酒馆原生行为；工作台的 CSS 只注入 iframe 内，
  * 点选、覆盖测量与 JavaScript 预览也都在 iframe 里进行，不修改主页面和它的 #customCSS。
  */
-export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onCoverage, onStatus, onReturn, onFrameSwipe } = {}) {
+export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onCoverage, onStatus, onReturn, onFrameSwipe, onHighlight } = {}) {
   let container = null;
   let frame = null;
   let active = false;
@@ -133,6 +134,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   let cachedTargetIndex = null;
   let stageObserver = null;
   let scriptRuntime = null;
+  let highlightState = null;
   const frameListeners = [];
   const mainListeners = [];
   const coverage = new Map();
@@ -298,6 +300,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   }
 
   function teardownFrame() {
+    highlightState = null;
+    if (typeof onHighlight === 'function') onHighlight(null);
     for (const entry of frameListeners.splice(0)) {
       try { entry.target.removeEventListener(entry.type, entry.handler, entry.options); } catch { /* iframe 可能已被移除。 */ }
     }
@@ -317,6 +321,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function handleFrameLoad() {
     if (!active || !frame) return;
+    highlightState = null;
+    if (typeof onHighlight === 'function') onHighlight(null);
     let win = null;
     let doc = null;
     let href = '';
@@ -491,6 +497,208 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     });
   }
 
+  function hasLayoutBox(element, win) {
+    if (!element || element.nodeType !== 1 || !(element instanceof win.Element) || element.closest('[hidden]')) return false;
+    const style = win.getComputedStyle(element);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+  // 伪元素、滚动条和悬停态不能直接 querySelectorAll；高亮时退回宿主元素，避免直接报错。
+  function highlightQuerySelector(selector) {
+    return String(selector || '')
+      .replace(/::?(?:before|after|first-line|first-letter|selection|placeholder|marker)\b/gi, '')
+      .replace(/::-webkit-[a-z-]+(?:\([^)]*\))?/gi, '')
+      .replace(/:(?:hover|focus|focus-visible|focus-within|active|visited|link|target)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function highlightMatches(doc, win, selector) {
+    const raw = String(selector || '').trim();
+    if (!raw) return { elements: [], selector: '', error: false };
+    const candidates = [raw, highlightQuerySelector(raw)].filter((value, index, list) => value && list.indexOf(value) === index);
+    let firstError = false;
+    for (const candidate of candidates) {
+      try {
+        const elements = [...doc.querySelectorAll(candidate)];
+        if (elements.length || candidate === raw) return { elements, selector: candidate, error: false };
+      } catch { firstError = true; }
+    }
+    return { elements: [], selector: raw, error: firstError };
+  }
+  function highlightLayer(doc, create = true) {
+    if (!doc) return null;
+    let layer = doc.getElementById(HIGHLIGHT_ID);
+    if (layer || !create) return layer;
+    layer = doc.createElement('div');
+    layer.id = HIGHLIGHT_ID;
+    layer.setAttribute('aria-hidden', 'true');
+    layer.dataset.owner = 'cue-collage-styler-preview';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;overflow:hidden;';
+    (doc.documentElement || doc.body)?.appendChild(layer);
+    return layer;
+  }
+  function clearHighlight({ notify = false } = {}) {
+    const had = !!highlightState;
+    highlightState = null;
+    if (had && typeof onHighlight === 'function') onHighlight(null);
+    const doc = previewDocument();
+    doc?.getElementById(HIGHLIGHT_ID)?.remove();
+    if (notify && had && typeof onStatus === 'function') onStatus('已取消预览高亮。');
+    return { active: false, total: 0, shown: 0, index: 0, selector: '', label: '', message: '已取消高亮。' };
+  }
+  function updateHighlightOverlay() {
+    const state = highlightState;
+    if (!state) return;
+    const doc = previewDocument();
+    const win = previewWindow();
+    if (!doc || !win || !ready) return;
+    if (!state.elements.some((element) => element.isConnected)) {
+      clearHighlight();
+      return;
+    }
+    const layer = highlightLayer(doc, true);
+    if (!layer) return;
+    layer.replaceChildren();
+    const visibleElements = state.elements.filter((element) => hasLayoutBox(element, win));
+    state.shown = visibleElements.length;
+    const activeElement = visibleElements[state.index] || visibleElements[0] || null;
+    state.elements.forEach((element) => {
+      if (!hasLayoutBox(element, win)) return;
+      const rect = element.getBoundingClientRect();
+      if (rect.right < -2 || rect.bottom < -2 || rect.left > win.innerWidth + 2 || rect.top > win.innerHeight + 2) return;
+      const active = element === activeElement;
+      const box = doc.createElement('div');
+      box.dataset.cueHighlightBox = 'true';
+      box.style.cssText = [
+        'position:fixed',
+        'box-sizing:border-box',
+        'pointer-events:none',
+        'border-radius:5px',
+        `left:${Math.round(rect.left)}px`,
+        `top:${Math.round(rect.top)}px`,
+        `width:${Math.max(0, Math.round(rect.width))}px`,
+        `height:${Math.max(0, Math.round(rect.height))}px`,
+        `border:${active ? 4 : 2}px solid ${active ? '#ff7a00' : '#ffc247'}`,
+        `background:${active ? 'rgba(255, 122, 0, 0.22)' : 'rgba(255, 194, 71, 0.12)'}`,
+        `box-shadow:0 0 0 1px rgba(0, 0, 0, 0.45), ${active ? '0 0 0 9999px rgba(0, 0, 0, 0.03)' : 'none'}`,
+        'z-index:1',
+      ].join(';');
+      if (active) {
+        const badge = doc.createElement('span');
+        const number = visibleElements.indexOf(element) + 1;
+        badge.textContent = `${number}/${visibleElements.length}${state.label ? ` · ${state.label}` : ''}`.slice(0, 70);
+        badge.style.cssText = [
+          'position:absolute',
+          'left:-2px',
+          'top:-2px',
+          'transform:translateY(-100%)',
+          'max-width:min(320px, 80vw)',
+          'overflow:hidden',
+          'text-overflow:ellipsis',
+          'white-space:nowrap',
+          'padding:2px 7px',
+          'border-radius:6px 6px 6px 0',
+          'background:#ff7a00',
+          'color:#1d1204',
+          'font:700 12px/1.5 system-ui, sans-serif',
+          'box-shadow:0 2px 8px rgba(0,0,0,.35)',
+        ].join(';');
+        box.appendChild(badge);
+      }
+      layer.appendChild(box);
+    });
+  }
+  function highlightSelector(selector, { index = 0, label = '' } = {}) {
+    const raw = String(selector || '').trim();
+    if (!raw) return { active: false, total: 0, shown: 0, index: 0, selector: '', label, message: '没有可高亮的选择器。' };
+    if (!active || !ready) {
+      return { active: false, total: 0, shown: 0, index: 0, selector: raw, label, ready: false, message: '真实预览还在加载；等页面显示出来后再点一次。' };
+    }
+    const doc = previewDocument();
+    const win = previewWindow();
+    if (!doc || !win) return { active: false, total: 0, shown: 0, index: 0, selector: raw, label, message: '真实预览不可用；点“重新载入预览”后再试。' };
+    const result = highlightMatches(doc, win, raw);
+    if (!result.elements.length) {
+      clearHighlight();
+      return {
+        active: false,
+        total: 0,
+        shown: 0,
+        index: 0,
+        selector: raw,
+        usedSelector: result.selector,
+        label,
+        error: result.error,
+        message: result.error
+          ? '这个选择器的写法在当前浏览器里无法直接查询（可能是特殊伪元素）；可以打开对应面板后用“点选当前页面区域”确认。'
+          : '当前预览里没找到它，可能要先打开某个面板，或这个类名在当前酒馆版本里没有出现。',
+      };
+    }
+    const visible = result.elements.filter((element) => hasLayoutBox(element, win));
+    if (!visible.length) {
+      clearHighlight();
+      return {
+        active: false,
+        total: result.elements.length,
+        shown: 0,
+        index: 0,
+        selector: raw,
+        usedSelector: result.selector,
+        label,
+        message: `匹配到 ${result.elements.length} 处，但它们现在都被隐藏或还没显示；先打开对应面板再点一次。`,
+      };
+    }
+    const start = ((Number(index) || 0) % visible.length + visible.length) % visible.length;
+    highlightState = { selector: raw, usedSelector: result.selector, label, elements: result.elements, index: start };
+    const activeElement = visible[start];
+    try { activeElement.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } catch { /* 旧浏览器可能不支持 smooth。 */ }
+    updateHighlightOverlay();
+    const state = highlightState;
+    window.setTimeout(() => { if (highlightState === state) updateHighlightOverlay(); }, 360);
+    const total = result.elements.length;
+    return {
+      active: true,
+      total,
+      shown: visible.length,
+      index: start,
+      selector: raw,
+      usedSelector: result.selector,
+      label,
+      message: total > 1
+        ? `共 ${total} 处，已高亮全部（当前第 ${start + 1} 处${visible.length < total ? `，其中 ${visible.length} 处当前显示` : ''}）。`
+        : `已高亮 1 处${visible.length < total ? `（另有 ${total - visible.length} 处当前隐藏）` : ''}。`,
+    };
+  }
+  function highlightNext() {
+    if (!highlightState) return { active: false, total: 0, shown: 0, index: 0, selector: '', label: '', message: '当前没有正在高亮的类名。' };
+    const doc = previewDocument();
+    const win = previewWindow();
+    if (!doc || !win || !ready) return { active: false, total: 0, shown: 0, index: 0, selector: highlightState.selector, label: highlightState.label, message: '真实预览还在加载。' };
+    const visible = highlightState.elements.filter((element) => hasLayoutBox(element, win));
+    if (!visible.length) return highlightSelector(highlightState.selector, { index: 0, label: highlightState.label });
+    const next = (highlightState.index + 1) % visible.length;
+    highlightState.index = next;
+    try { visible[next].scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } catch { /* 忽略旧浏览器。 */ }
+    updateHighlightOverlay();
+    const state = highlightState;
+    window.setTimeout(() => { if (highlightState === state) updateHighlightOverlay(); }, 360);
+    const total = state.elements.length;
+    return {
+      active: true,
+      total,
+      shown: visible.length,
+      index: next,
+      selector: state.selector,
+      usedSelector: state.usedSelector,
+      label: state.label,
+      message: `共 ${total} 处，已高亮全部（当前第 ${next + 1} 处${visible.length < total ? `，其中 ${visible.length} 处当前显示` : ''}）。`,
+    };
+  }
+  function getHighlightState() {
+    if (!highlightState) return null;
+    return { selector: highlightState.selector, label: highlightState.label, index: highlightState.index, total: highlightState.elements.length, shown: highlightState.shown || 0 };
+  }
   function candidatesFor(element) {
     const doc = element.ownerDocument;
     const win = doc.defaultView;
@@ -607,6 +815,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function handleFrameScroll() {
     if (picking && hovered) showOutline(hovered);
+    if (highlightState) updateHighlightOverlay();
   }
 
   function renderSelection(element) {
@@ -713,6 +922,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function setPicking(value, { preserveSelection = false } = {}) {
     picking = !!value;
+    if (picking) clearHighlight();
     if (!preserveSelection) {
       currentCandidates = [];
       pickedElement = null;
@@ -768,6 +978,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function reloadFrame() {
     if (!frame) return;
+    clearHighlight();
     ready = false;
     lostPreview = false;
     quickOpen = false;
@@ -856,6 +1067,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   function close() {
     if (!active && !container) return;
     stopScriptPreview();
+    clearHighlight();
     active = false;
     picking = false;
     inlineMode = true;
@@ -1030,6 +1242,10 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     reload: reloadFrame,
     hostVersion,
     countMatches,
+    highlightSelector,
+    highlightNext,
+    clearHighlight,
+    getHighlightState,
     getDocument: () => (ready ? previewDocument() : null),
     getWindow: () => (ready ? previewWindow() : null),
     getViewport: logicalViewport,

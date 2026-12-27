@@ -15,6 +15,8 @@ const TRANSLATED_OFFICIAL_TARGETS = OFFICIAL_SOURCE_TARGETS.map((target) => {
     pageLocation: translated.pageLocation,
     translatedWords: translated.translatedWords,
     unknownWords: translated.unknownWords,
+    wordBreakdown: translated.wordBreakdown,
+    guessedUse: translated.guessedUse,
   };
 });
 

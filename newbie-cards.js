@@ -1,5 +1,6 @@
 // 新手卡片：每个常用区域“是什么 / 长在哪 / 常改属性会怎样 / 完整 CSS / 换图改哪行 / 常见翻车”。
 // 所有示例 CSS 都是原创模板，默认带 Gugethub 作者注释，可直接复制到“CSS / JS 代码”页。
+import { wordBreakdown } from './target-translate.js';
 
 export const PROPERTY_GLOSSARY = {
   background: '背景：可以填纯色、渐变，或者 url("图片地址") 换背景图。',
@@ -279,6 +280,40 @@ const CATEGORY_PITFALLS = {
 };
 
 const DEFAULT_PITFALLS = ['颜色对比度太低会看不清字。', '写死宽度会在手机上溢出，尽量用 max-width: 100%。', '用 display: none 隐藏按钮会导致点不到，先考虑改颜色或透明度。', '图片地址用 blob: 或本地路径，换设备会失效。'];
+// 每个类别补一句“哪些属性能写在这里、哪些要写到父级”，避免新手把整条消息的气泡写到正文文字上。
+const SCOPE_NOTES = {
+  page: '写在这里的是页面默认值（字体、默认字色、整页底色）；聊天背景图要改 #bg1，弹窗和面板要单独写。',
+  background: '背景图层只管底图/底色；页面文字颜色和字体要写到 body，聊天区半透明遮罩要写到 #sheld 或 #chat。',
+  bubble: '这条规则只影响当前选择器本身：改整条消息的底色、头像、按钮要写到父级 .mes 或 .mes_block；改正文文字颜色/字号只写 .mes_text。',
+  text: '字号、颜色、行高、字体只影响文字；背景色、圆角、投影要写到外层气泡或父容器。',
+  avatar: '圆头像、描边、发光、object-fit 要写到 .avatar img；头像外框的位置、大小、外框底色写到 .avatar 容器。',
+  topbar: '顶栏背景和高度写到 #top-bar；单个图标的颜色写到 .drawer-icon 或对应图标，抽屉面板内容写到 .drawer-content。',
+  panel: '面板底色、边框、圆角写在这里；面板里面的卡片、按钮、输入框要分别写到子元素。',
+  popup: '弹窗最外层底色/圆角/投影写在这里；标题栏、内容区、确认取消按钮要写到 .popup-header、.popup-content、.popup-button-ok 等子元素。',
+  input: '输入框本体写在这里；整条输入栏的外框、左右按钮区要写到 #send_form、#leftSendForm、#rightSendForm。',
+  button: '按钮本体的底色/圆角/文字颜色写在这里；整排按钮的位置和间距要写到父级容器（例如 .mes_buttons、.qr--buttons）。',
+  qr: '快捷回复按钮本体写在这里；整排排列、换行和间距要写到 .qr--buttons。',
+  media: '图片/附件的圆角、边框、投影写在这里；外框留白和位置写到 .mes_img_container、.mes_file_container 等父容器。',
+  scrollbar: '只对 Chrome / Edge / 手机 WebView 的 ::-webkit-scrollbar 生效；Firefox 要另写 scrollbar-width 和 scrollbar-color。',
+  mobile: '只在手机宽度下出现；桌面预览看不到变化，要把预览切到“手机”再改。',
+  control: '通用控件类会一次命中很多输入框/按钮；先确认影响范围，再改颜色和圆角。',
+};
+function categoryForSelector(selector) {
+  const text = String(selector || '').toLowerCase();
+  if (/scrollbar/.test(text)) return 'scrollbar';
+  if (/avatar|zoomed_avatar|character_select/.test(text)) return 'avatar';
+  if (/bg1|background|bg_example|welcomePanel|#sheld|#chat\b/.test(text)) return 'background';
+  if (/top-bar|top-settings|topbar|drawer|toolbar|#options|select_chat/.test(text)) return 'topbar';
+  if (/mes_text|message|chat|\.mes\b|swipe|typing/.test(text)) return 'bubble';
+  if (/send|textarea|input|text_pole|select2|checkbox|neo-range|slider/.test(text)) return 'input';
+  if (/popup|modal|dialog|#WorldInfo|world_popup|#Backgrounds|#extensions_settings|#user-settings|#right-nav-panel|#left-nav-panel/.test(text)) return 'popup';
+  if (/qr--/.test(text)) return 'qr';
+  if (/mobile/.test(text)) return 'mobile';
+  if (/img|image|photo|thumbnail|gallery|media|video|audio|file/.test(text)) return 'media';
+  if (/button|btn|menu_button|action|icon|tag|badge|chip|checkbox_label/.test(text)) return 'button';
+  if (/panel|card|container|block|header|content|list|entry/.test(text)) return 'panel';
+  return 'control';
+}
 
 function buildCss(selectors, name, decls) {
   const selectorText = Array.isArray(selectors) ? selectors[0] : selectors;
@@ -316,11 +351,13 @@ function buildCard(selectors, name, what, where, category, decls, pitfalls) {
   if (imageLine < 0) imageLine = 2;
   const effects = category === 'scrollbar' ? SCROLLBAR_EFFECTS : (CATEGORY_EFFECTS[category] || CATEGORY_EFFECTS.control)(list[0]);
   const glossary = declarations.map(([prop]) => ({ property: prop, plain: PROPERTY_GLOSSARY[prop] || '这个属性能改变外观，具体看数值。' }));
+  const scopeNote = SCOPE_NOTES[category] || '';
   return {
     key: list[0],
     selectors: list,
     name,
-    what,
+    what: scopeNote ? `${what}（生效范围：${scopeNote}）` : what,
+    scopeNote,
     where,
     category,
     props: declarations.slice(0, 5).map(([property, value, comment]) => ({ property, value, effect: comment || PROPERTY_GLOSSARY[property] || '改变外观' })),
@@ -495,7 +532,7 @@ const CARD_DEFS = [
   [['#chat .mes[is_user="true"]'], '用户发出的消息', '你自己发的消息（标记 is_user="true"）。', '聊天区里靠右或带你自己头像的那几条。', 'bubble'],
   [['#chat .mes[is_user="false"]'], '角色发出的消息', '角色/系统发出的消息（标记 is_user="false"）。', '聊天区里带角色头像的那几条。', 'bubble'],
   [['#chat .mes .mes_block'], '消息内容区块', '一条消息里除了头像之外的内容区，做气泡背景用它更干净。', '每条消息头像旁边的那块内容。', 'bubble'],
-  [['.mes_text', '#chat .mes .mes_text'], '消息正文文字', '角色和你说的话显示在这里，气泡底色、文字颜色、圆角、投影都改它。', '聊天区每条消息的正文文字。', 'bubble'],
+  [['.mes_text', '#chat .mes .mes_text'], '消息正文文字', '每条消息里“文字本身”这一层（角色说的话、旁白都在这里）。它只负责正文的字：字色、字号、行高、字体、文字阴影写在这里；整条消息的底色、圆角、外投影要写到父级 .mes 或 .mes_block，头像要写到 .mesAvatarWrapper / .avatar，按钮要写到 .mes_buttons。', '聊天区每条消息的文字正文区域（不是整条气泡）。', 'bubble'],
   [['#chat .mes .ch_name'], '消息发送者名字', '每条消息上方的角色名或你的名字。', '消息正文上方、头像旁边。', 'text', [
     ['color', '#f4e3b2', '名字颜色'],
     ['font-family', '"Noto Serif SC", serif', '名字字体'],
@@ -1004,25 +1041,31 @@ export function genericCardForTarget(target) {
   const selector = target.selector;
   const plain = target.plain || target.label || selector;
   const name = plain.replace(/^推测：/, '');
+  const category = categoryForSelector(selector);
+  const decls = DEFAULT_DECLS[category] || DEFAULT_DECLS.control;
+  const effects = CATEGORY_EFFECTS[category] ? CATEGORY_EFFECTS[category](selector) : CATEGORY_EFFECTS.control(selector);
+  const breakdown = Array.isArray(target.wordBreakdown) && target.wordBreakdown.length ? target.wordBreakdown : wordBreakdown(selector);
+  const wordText = breakdown.map((row) => `${row.word} = ${row.meaning}`).join('，');
+  const pageLocation = target.pageLocation || '来源文件没有记录';
+  const scopeNote = SCOPE_NOTES[category] || SCOPE_NOTES.control;
   const what = isOfficial
-    ? `从官方源码里扫描到的区域：${name}。这是按类名英文单词自动翻译的${target.guess ? '推测（不一定准）' : '白话名'}，具体长什么样要在真实预览里点一下确认。`
-    : `整理列表里的区域：${name}。想确认它长在页面哪里，点真实预览里的对应位置，或按分组“${target.group || '未分组'}”去找。`;
+    ? `官方源码里扫到的区域：${name}${target.guess ? '（推测，不一定准）' : ''}。逐词拆开看：${wordText || '没有可拆的英文词'}。${target.guessedUse || `推测用途：这是官方源码静态扫描里的候选，大概和“${name}”有关。`} 它大概长在：${pageLocation}。想确认实际位置，点“在预览里高亮”看被框出来的那块。生效范围：${scopeNote}`
+    : `整理列表里的区域：${name}。逐词拆开看：${wordText || '没有可拆的英文词'}；按分组“${target.group || '未分组'}”可以找到同类区域。生效范围：${scopeNote}`;
   const where = isOfficial
-    ? `${target.pageLocation || '来源文件没有记录'}。先在真实预览里打开对应面板或点选确认，再加入项目。`
+    ? `${pageLocation}。先在真实预览里打开对应面板或点选确认，再加入项目。`
     : `真实预览里对应的位置；分组：${target.group || '未分组'}。`;
-  const decls = DEFAULT_DECLS.control;
   const css = buildCss([selector], name, decls);
   const lines = css.split('\n');
   let imageLine = lines.findIndex((line) => /^\s*(background|background-color|background-image)\s*:/.test(line));
   if (imageLine < 0) imageLine = 2;
-  const effects = CATEGORY_EFFECTS.control(selector);
   return {
     key: selector,
     selectors: [selector],
     name,
     what,
+    scopeNote,
     where,
-    category: isOfficial ? '官方源码候选' : '整理类名通用卡片',
+    category,
     props: decls.map(([property, value, comment]) => ({ property, value, effect: comment })),
     css,
     imageLine: imageLine + 1,
@@ -1035,6 +1078,8 @@ export function genericCardForTarget(target) {
     guess: Boolean(target.guess),
     sourceFiles: target.sourceFiles || [],
     pageLocation: target.pageLocation || '',
+    wordBreakdown: breakdown,
+    guessedUse: target.guessedUse || '',
   };
 }
 
