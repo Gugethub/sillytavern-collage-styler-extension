@@ -4,11 +4,35 @@ const PREVIEW_STYLE_ID = 'cue-collage-visual-live-preview-style';
 const OUTLINE_ID = 'cue-ve-live-pick-outline';
 const PREVIEW_HASH = '#cue-st-preview';
 const READY_TIMEOUT = 45000;
+const SWIPE_BLOCK_SELECTOR = 'input, textarea, select, button, a, summary, [contenteditable=""], [contenteditable="true"], [role="slider"], [role="scrollbar"], [role="tab"], [role="tablist"], [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="option"], [role="spinbutton"], [role="menuitem"]';
 const LOGICAL_VIEWPORTS = {
   desktop: { width: 1365, height: 900, label: '桌面 1365×900' },
   tablet: { width: 1024, height: 768, label: '平板 1024×768' },
   mobile: { width: 390, height: 844, label: '手机 390×844' },
 };
+
+/**
+ * 判断一次触摸是否应该交还给页面自己处理（表单控件、按钮、链接、滑块、可横向滚动面板），
+ * 避免工作台的三页横滑手势抢走酒馆原生滑块或横向滚动区域的手势。
+ */
+export function swipeGestureBlocked(target, stopAt = null) {
+  const element = target?.nodeType === 1 ? target : target?.parentElement;
+  if (!element || typeof element.closest !== 'function') return false;
+  if (element.closest(SWIPE_BLOCK_SELECTOR)) return true;
+  const doc = element.ownerDocument;
+  const win = doc?.defaultView;
+  for (let node = element; node && node.nodeType === 1 && node !== doc?.body && node !== doc?.documentElement && node !== stopAt; node = node.parentElement) {
+    const style = win?.getComputedStyle?.(node);
+    if (!style) continue;
+    if (/(?:^|\s)(?:pan-x|pan-left|pan-right|none)(?:\s|$)/.test(String(style.touchAction || ''))) return true;
+    if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && node.scrollWidth > node.clientWidth + 2) return true;
+  }
+  return false;
+}
+
+function sameOriginUrl(href) {
+  try { return new URL(href, location.href).origin === location.origin; } catch { return false; }
+}
 
 function cssEscape(value, win) {
   const css = win?.CSS || globalThis.CSS;
@@ -91,6 +115,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   let picking = false;
   let inlineMode = true;
   let ready = false;
+  let lostPreview = false;
   let collapsed = false;
   let frameTouchStart = null;
   let loadToken = 0;
@@ -191,6 +216,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     container.dataset.scale = scale.toFixed(3);
     const viewport = dockPart('viewport');
     if (viewport) viewport.textContent = `${logical.label} · 缩放 ${Math.round(scale * 100)}%`;
+    const quickViewport = dockPart('quick-viewport');
+    if (quickViewport) quickViewport.textContent = `${logical.label} · ${Math.round(scale * 100)}%`;
   }
 
   function refreshLayout() {
@@ -210,6 +237,10 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       <div class="cue-ve-live-loading" data-live="loading" role="status" aria-live="polite">
         <strong data-live="loading-title">正在加载真实 SillyTavern 页面…</strong>
         <small>预览区加载的就是你正在使用的酒馆本身，通常需要 3～6 秒。加载好后可以像平常一样点顶栏图标打开角色、世界书、扩展、设置等页面，美化样式会直接在这些真实页面上预览。</small>
+      </div>
+      <div class="cue-ve-live-quick" data-live="quick" role="group" aria-label="预览快捷操作">
+        <span data-live="quick-viewport">桌面 1365×900</span>
+        <button type="button" data-live-action="reload">重新载入预览</button>
       </div>
       <div class="cue-ve-live-dock" data-live="dock" role="region" aria-label="真实酒馆预览控件" hidden>
         <div class="cue-ve-live-dock-top">
@@ -250,6 +281,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     }
     loadToken += 1;
     ready = false;
+    lostPreview = false;
     frame.src = previewUrl();
     syncDockVisibility();
     layout();
@@ -268,6 +300,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     frame = null;
     previewStyle = null;
     ready = false;
+    lostPreview = false;
     hovered = null;
     pickedElement = null;
     currentCandidates = [];
@@ -275,19 +308,56 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function handleFrameLoad() {
     if (!active || !frame) return;
-    const win = previewWindow();
-    const doc = previewDocument();
-    if (!win || !doc) return;
+    let win = null;
+    let doc = null;
     let href = '';
-    try { href = String(doc.location?.href || ''); } catch { return; }
+    try {
+      win = frame.contentWindow;
+      doc = frame.contentDocument;
+      href = doc ? String(doc.location?.href || '') : '';
+    } catch { win = null; doc = null; }
+    if (!win || !doc) {
+      if (!lostPreview) markPreviewLost('预览跳转到了酒馆以外的页面，美化预览已暂停。点“重新载入预览”回到真实 SillyTavern 页面。');
+      return;
+    }
     if (!href || href === 'about:blank') return;
+    if (!sameOriginUrl(href)) {
+      if (!lostPreview) markPreviewLost('预览跳转到了酒馆以外的页面，美化预览已暂停。点“重新载入预览”回到真实 SillyTavern 页面。');
+      return;
+    }
+    if (lostPreview) {
+      lostPreview = false;
+      container?.classList.remove('is-lost');
+    }
     bindFrameDocument(win, doc);
     watchFrameReady(win, doc);
   }
 
+  function markPreviewLost(message) {
+    ready = false;
+    lostPreview = true;
+    collapsed = false;
+    frameTouchStart = null;
+    window.clearInterval(readyTimer);
+    readyTimer = 0;
+    loadToken += 1;
+    for (const entry of frameListeners.splice(0)) {
+      try { entry.target.removeEventListener(entry.type, entry.handler, entry.options); } catch { /* 外部页面无法再监听。 */ }
+    }
+    showLoading(true, message);
+    const count = dockPart('count');
+    if (count) count.textContent = '预览已离开真实酒馆页面';
+    container?.classList.add('is-lost');
+    syncDockVisibility();
+    if (typeof onStatus === 'function') onStatus('预览跳转到了酒馆以外的页面，已暂停美化预览；点预览上的“重新载入预览”即可回到真实 SillyTavern 页面。');
+  }
+
   function handleFrameTouchStart(event) {
-    const touch = event.touches && event.touches[0];
-    frameTouchStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    frameTouchStart = null;
+    if (event.touches?.length !== 1) return;
+    if (swipeGestureBlocked(event.target)) return;
+    const touch = event.touches[0];
+    frameTouchStart = { x: touch.clientX, y: touch.clientY };
   }
   function handleFrameTouchMove(event) {
     if (!frameTouchStart) return;
@@ -314,6 +384,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     }
     listenFrame(doc, 'pointermove', handleFramePointerMove, true);
     listenFrame(doc, 'click', handleFramePickClick, true);
+    listenFrame(doc, 'click', handleFrameExternalLinkClick, true);
     listenFrame(doc, 'keydown', handleFrameKeydown, true);
     listenFrame(doc, 'click', handleFramePageClick, false);
     listenFrame(doc, 'touchstart', handleFrameTouchStart, { passive: true, capture: true });
@@ -342,7 +413,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       if (!isReady) {
         if (Date.now() - startedAt > READY_TIMEOUT) {
           window.clearInterval(readyTimer);
-          showLoading(true, '预览页面加载时间较长，可以点右下角“重新载入预览”再试一次。');
+          showLoading(true, '预览页面加载时间较长，可以点预览角落的“重新载入预览”再试一次。');
+          syncDockVisibility();
         }
         return;
       }
@@ -439,6 +511,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     const show = !inlineMode || picking || !!pickedElement;
     dock.hidden = !show;
     dock.classList.toggle('is-collapsed', collapsed && !picking && !pickedElement);
+    const quick = dockPart('quick');
+    if (quick) quick.hidden = show;
     const returnButton = dock.querySelector('[data-live-action="return"]');
     if (returnButton) returnButton.hidden = inlineMode;
     const collapseButton = dock.querySelector('[data-live-action="collapse"]');
@@ -470,6 +544,23 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     event.stopImmediatePropagation();
     setPicking(false, { preserveSelection: true });
     renderSelection(element);
+  }
+
+  function handleFrameExternalLinkClick(event) {
+    if (!active || picking) return;
+    const link = elementFromNode(event.target)?.closest?.('a[href]');
+    if (!link) return;
+    const target = String(link.getAttribute('target') || '').trim().toLowerCase();
+    if (target && target !== '_self') return;
+    const raw = String(link.getAttribute('href') || '').trim();
+    if (!raw || raw.startsWith('#')) return;
+    let url = null;
+    try { url = new URL(raw, link.ownerDocument?.location?.href || location.href); } catch { return; }
+    if (url.origin === location.origin) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (typeof onStatus === 'function') onStatus('预览里的外部链接不会在当前预览里打开，避免预览离开真实酒馆页面；需要时点“重新载入预览”即可重置。');
   }
 
   function handleFrameKeydown(event) {
@@ -643,14 +734,19 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   function reloadFrame() {
     if (!frame) return;
     ready = false;
+    lostPreview = false;
+    container?.classList.remove('is-lost');
     showLoading(true, '正在重新载入真实 SillyTavern 页面…');
+    let reloaded = false;
     try {
       const win = previewWindow();
-      if (win?.location && win.location.href !== 'about:blank') win.location.reload();
-      else frame.src = previewUrl();
-    } catch {
-      frame.src = previewUrl();
-    }
+      const href = String(win?.location?.href || '');
+      if (href && href !== 'about:blank' && sameOriginUrl(href)) {
+        win.location.reload();
+        reloaded = true;
+      }
+    } catch { reloaded = false; }
+    if (!reloaded) frame.src = previewUrl();
   }
 
   function returnToWorkbench() {

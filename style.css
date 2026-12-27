@@ -1027,6 +1027,13 @@
 .cue-ve-live-dock button.cue-ve-live-primary { color: #11202f; background: #b7d6f3; border-color: #cfe4f7; }
 .cue-ve-live-dock button[aria-pressed="true"] { color: #fff; background: #7c3d43; border-color: #da9a9a; }
 .cue-ve-live-dock-top button { flex: none; min-height: 30px; padding: 0.15rem 0.5rem; font-size: 0.65rem; }
+.cue-ve-live-quick { position: absolute; left: 0.5rem; bottom: 0.5rem; z-index: 7; display: flex; align-items: center; gap: 0.4rem; max-width: calc(100% - 1rem); padding: 0.3rem 0.4rem; color: #eef3fa; background: rgba(20, 27, 37, 0.92); border: 1px solid #5c6f88; border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); font-size: 0.68rem; line-height: 1.3; }
+.cue-ve-live-quick[hidden] { display: none; }
+.cue-ve-live-quick span { min-width: 0; overflow: hidden; color: #b9c9dc; white-space: nowrap; text-overflow: ellipsis; }
+.cue-ve-live-quick button { flex: none; min-height: 32px; padding: 0.2rem 0.55rem; color: #f4f8fc; background: #33465c; border: 1px solid #7188a4; border-radius: 8px; font: inherit; font-size: 0.69rem; font-weight: 650; cursor: pointer; touch-action: manipulation; }
+.cue-ve-live-quick button:hover { background: #405a78; }
+.cue-ve-live-page.is-lost .cue-ve-live-quick { border-color: #e0a35c; background: rgba(64, 36, 12, 0.95); }
+.cue-ve-live-page.is-lost .cue-ve-live-quick button { color: #2a1704; background: #f0b46a; border-color: #ffd9a8; }
 .cue-ve-live-selection { display: grid; gap: 0.35rem; padding: 0.5rem; background: #1f2a38; border: 1px solid #4d6079; border-radius: 9px; }
 .cue-ve-live-selection[hidden] { display: none; }
 .cue-ve-live-selection-title { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; }
@@ -1053,6 +1060,8 @@
   .cue-ve-live-dock { right: 0.4rem; bottom: 0.4rem; width: calc(100% - 0.8rem); max-height: 62%; padding: 0.5rem; border-radius: 10px; }
   .cue-ve-live-dock-actions { grid-template-columns: 1fr 1fr; }
   .cue-ve-live-dock-top strong { font-size: 0.72rem; }
+  .cue-ve-live-quick { left: 0.35rem; bottom: 0.35rem; padding: 0.25rem 0.3rem; }
+  .cue-ve-live-quick span { display: none; }
 }
 .cue-ve-bottom-status { flex: none; min-height: 32px; padding: 0.42rem 0.8rem; color: #59687b; background: #f4f6f9; border-top: 1px solid var(--ve-line); font-size: 0.7rem; pointer-events: auto; }
 .cue-ve-bottom-status[data-state="error"],

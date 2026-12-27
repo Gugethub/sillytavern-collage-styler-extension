@@ -9,8 +9,8 @@ const preview = read('site-preview.js');
 const styles = read('style.css');
 const manifest = JSON.parse(read('manifest.json'));
 
-test('version is 0.4.0-local.14', () => {
-  assert.equal(manifest.version, '0.4.0-local.14');
+test('version is 0.4.0-local.15', () => {
+  assert.equal(manifest.version, '0.4.0-local.15');
 });
 
 test('main editor is code-first and contains no fabricated iframe preview flow', () => {
@@ -59,7 +59,8 @@ test('editor routes picking, device layout, AI context and version to the real p
   assert.match(editor, /sitePreview\.endPicking\(\);/);
   assert.match(editor, /sitePreview\?\.refreshLayout\?\.\(\);/);
   assert.match(editor, /typeof sitePreview\?\.getDocument === 'function' \? sitePreview\.getDocument\(\) : null/);
-  assert.match(editor, /const element = \(previewDoc \|\| document\)\.querySelector\(selector\);/);
+  assert.match(editor, /const element = previewDoc\.querySelector\(selector\);/);
+  assert.doesNotMatch(editor, /\(previewDoc \|\| document\)/);
   assert.match(editor, /typeof sitePreview\?\.hostVersion === 'function' \? sitePreview\.hostVersion\(\) : ''/);
   assert.match(editor, /previewViewport: typeof sitePreview\?\.getViewport === 'function' \? sitePreview\.getViewport\(\) : null/);
   assert.match(editor, /<strong>真实酒馆整页预览 · 可原生跳转<\/strong>/);
@@ -93,7 +94,10 @@ test('global CSS remains a local-file flow and preview is cleaned up on close', 
 test('mobile opens on the wish chat page and keeps responsive editor layouts', () => {
   assert.match(editor, /mobileView = 'edit';\n    activeTab = 'assistant';\n    tabletPanelOpen = false/);
   assert.match(editor, /data-ve-mobile-view="edit" aria-pressed="true"><span>AI 许愿<\/span><small>说想法 · 代码可改<\/small>/);
-  assert.match(editor, /navigateMobileView\('edit', 'auto'\)/);
+  assert.match(editor, /function workbenchMode\(\) \{\n    \/\/ 工作台排版只看当前窗口尺寸/);
+  assert.doesNotMatch(editor, /device === 'mobile'/);
+  assert.doesNotMatch(editor, /if \(project\(\)\.device === 'mobile'\) mobileView = 'edit';/);
+  assert.match(editor, /project\(\)\.device = deviceButton\.dataset\.veDevice;\n      tabletPanelOpen = false;\n      save\(\); renderAll\(\);/);
   assert.match(styles, /data-workbench="tablet"/);
   assert.match(styles, /data-workbench="mobile"[\s\S]*?cue-ve-code-workbench #cue-ve-code-editor/);
   assert.match(styles, /\.cue-ve-tabs \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);

@@ -1,5 +1,5 @@
 import { TARGETS, TARGET_BY_ID } from './target-index.js';
-import { createSitePreview } from './site-preview.js';
+import { createSitePreview, swipeGestureBlocked } from './site-preview.js';
 import { PROPERTY_DEFINITIONS, PROPERTY_GROUPS, PROPERTY_COUNT, defaultPropertyState, normalizePropertyState, normalizeCustomProperties, propertyCssValue, collectDeclarations, findDeclarationConflicts } from './style-system.js';
 import { findCssMatches, insertDeclaration } from './css-tools.js';
 
@@ -92,13 +92,47 @@ function cssString(value) {
   return `"${String(value || '').replace(/[\\"\n\r\f]/g, (character) => ({ '\\': '\\\\', '"': '\\"', '\n': ' ', '\r': ' ', '\f': ' ' })[character])}"`;
 }
 
-function svgImageDataUrl(source, opacity = 100, width = 1000, height = 1000) {
-  const imageWidth = clampNumber(width, 1, 10000, 1000);
-  const imageHeight = clampNumber(height, 1, 10000, 1000);
+function positiveDimension(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : fallback;
+}
+
+export function svgImageDataUrl(source, opacity = 100, width = 1000, height = 1000) {
+  // 旧图源可能没有记录宽高（0 或 undefined）；此时退回 1000×1000，不能把 0 夹成 1px。
+  const imageWidth = clampNumber(positiveDimension(width, 1000), 1, 10000, 1000);
+  const imageHeight = clampNumber(positiveDimension(height, 1000), 1, 10000, 1000);
   const safeSource = String(source || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const alpha = clampNumber(opacity, 0, 100, 100) / 100;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}"><image href="${safeSource}" width="${imageWidth}" height="${imageHeight}" opacity="${alpha}" preserveAspectRatio="none"/></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function readBlobAsDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('读取本地图源失败，无法导出项目。'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * 把一个图源记录转换成可分享作品 / 导出 CSS 用的便携形式。
+ * 本地图源始终读原始 Blob 转成 data: 地址，绝不把会话期的 blob: 地址带进导出文件；
+ * 只有明确记录了 HTTPS 在线地址的图源才以链接形式导出。
+ */
+export async function portableAssetRecord(asset, readBlob = readBlobAsDataUrl) {
+  if (!asset) throw new Error('项目引用的图片在素材库中找不到；请先重新选择或导入图片。');
+  if (asset.url) {
+    let url;
+    try { url = new URL(asset.url); } catch { throw new Error('项目中有无效的在线图片地址。'); }
+    if (url.protocol !== 'https:') throw new Error('项目中的在线图片地址必须使用 HTTPS。');
+    return { record: { id: asset.id, name: asset.name || '在线图片', url: url.href }, source: url.href, bytes: 0 };
+  }
+  if (!(asset.blob instanceof Blob)) throw new Error('无法读取项目中的本地图片，请重新导入。');
+  const dataUrl = String(await readBlob(asset.blob) || '');
+  if (!/^data:image\//i.test(dataUrl)) throw new Error('本地图片没有读取成可携带的图片数据，请重新导入后再导出。');
+  return { record: { id: asset.id, name: asset.name || '本地图片', type: asset.type || asset.blob.type || 'image/png', dataUrl }, source: dataUrl, bytes: asset.blob.size };
 }
 
 function normalizeDecoration(value = {}, index = 0) {
@@ -346,6 +380,72 @@ function ensureProject(settings) {
   return project;
 }
 
+export function validateCodeDraft(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('AI 回复格式不符合要求；请再试一次。');
+  if (Object.keys(data).some((key) => !['reply', 'summary', 'css', 'js'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
+  const reply = String(data.reply || data.summary || '').trim().slice(0, 1200);
+  const hasCss = Object.hasOwn(data, 'css') && data.css !== null;
+  const hasJs = Object.hasOwn(data, 'js') && data.js !== null;
+  if ((hasCss && typeof data.css !== 'string') || (hasJs && typeof data.js !== 'string')) throw new Error('AI 返回的 CSS / JavaScript 草稿必须是完整文字。');
+  if ((hasCss && data.css.length > MAX_CUSTOM_CSS) || (hasJs && data.js.length > MAX_CUSTOM_JS)) throw new Error('AI 草稿超过本地项目可保存的代码长度。');
+  if (!reply && !hasCss && !hasJs) throw new Error('AI 回复没有文字或代码草稿。');
+  return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), hasCss, hasJs, css: hasCss ? data.css : undefined, js: hasJs ? data.js : undefined };
+}
+
+// 从说明文字里找出完整的 {...} / [...] 片段（尊重字符串与转义），只用于 JSON.parse 校验，不执行任何内容。
+export function extractJsonCandidates(text) {
+  const source = String(text || '');
+  const results = [];
+  for (let start = 0; start < source.length; start += 1) {
+    const open = source[start];
+    if (open !== '{' && open !== '[') continue;
+    const close = open === '{' ? '}' : ']';
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < source.length; index += 1) {
+      const character = source[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === '\\') escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') { inString = true; continue; }
+      if (character === open) depth += 1;
+      else if (character === close) {
+        depth -= 1;
+        if (depth === 0) {
+          results.push(source.slice(start, index + 1));
+          start = index;
+          break;
+        }
+      }
+    }
+  }
+  return results;
+}
+
+// 模型偶尔会带解释文字或 Markdown 围栏；先按整段、再按围栏、最后按片段提取，全部走 JSON.parse 与字段校验。
+export function parseCodeDraft(text) {
+  const raw = String(text || '').trim();
+  if (!raw) throw new Error('AI 回复是空的；请再许愿一次。');
+  const candidates = [];
+  const fenced = raw.match(/^```[a-zA-Z0-9_-]*\s*([\s\S]*?)\s*```$/);
+  if (fenced) candidates.push(fenced[1].trim());
+  candidates.push(raw);
+  candidates.push(...extractJsonCandidates(raw));
+  let validationError = null;
+  for (const candidate of candidates) {
+    let data;
+    try { data = JSON.parse(candidate); } catch { continue; }
+    try { return validateCodeDraft(data); }
+    catch (error) { validationError ||= error; }
+  }
+  if (validationError) throw validationError;
+  throw new Error('AI 回复里没有可解析的 JSON 代码草稿（可能夹带了说明文字或格式损坏）；请重试一次，或到“CSS / JS 代码”页手写。');
+}
+
 
 export function createVisualEditor({ getSettings, saveSettings, getImageAssets, addImageFromUrl, addImageFromFile } = {}) {
   let root = null;
@@ -364,6 +464,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   let cssInsertValue = '';
   let apiKey = '';
   let requestController = null;
+  let requestSeq = 0;
   let isRequesting = false;
   let pendingSuggestion = null;
   let pendingCodeDraft = null;
@@ -435,11 +536,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function workbenchMode() {
+    // 工作台排版只看当前窗口尺寸；project().device 只决定预览 iframe 的逻辑视口，
+    // 这样在桌面端预览“手机”或打开曾保存为 mobile 的作品时，不会把桌面工作台切成手机三页布局。
     const width = viewportWidth();
     const height = viewportHeight();
-    const device = project().device;
-    if (width <= 760 || device === 'mobile' || (width <= 1100 && height <= 520)) return 'mobile';
-    if (width <= 1100 || device === 'tablet') return 'tablet';
+    if (width <= 760 || (width <= 1100 && height <= 520)) return 'mobile';
+    if (width <= 1100) return 'tablet';
     return 'desktop';
   }
 
@@ -497,7 +599,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (!root || workbenchMode() !== 'mobile') return;
     const touch = touchPoint(event);
     const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-    if (!touch || target?.closest('button, input, select, textarea, a, summary, [contenteditable="true"]')) return;
+    if (!touch || swipeGestureBlocked(target, root)) return;
     const inWorkbench = event.composedPath?.().includes(root);
     const area = root.querySelector(inWorkbench ? '.cue-ve-workspace' : '.cue-ve-canvas');
     if (!area) return;
@@ -1683,15 +1785,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     setStatus('已停止 JS；已移除工作台 API 登记的样式和定时器，并尽力恢复登记的页面改动。无法登记的副作用可能需要刷新当前酒馆页面恢复。');
   }
 
-  function readBlobAsDataUrl(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('读取本地图源失败，无法导出项目。'));
-      reader.readAsDataURL(blob);
-    });
-  }
-
   async function portableImageData() {
     const current = project();
     const usedIds = [...new Set([
@@ -1704,21 +1797,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     let totalBytes = 0;
     for (const assetId of usedIds) {
       const asset = imageAssetFor(assetId);
-      if (!asset) throw new Error('项目引用的图片在素材库中找不到；请先重新选择或导入图片。');
-      if (asset.url) {
-        let url;
-        try { url = new URL(asset.url); } catch { throw new Error('项目中有无效的在线图片地址。'); }
-        if (url.protocol !== 'https:') throw new Error('项目中的在线图片地址必须使用 HTTPS。');
-        assets.push({ id: asset.id, name: asset.name || '在线图片', url: url.href });
-        sources.set(asset.id, url.href);
-        continue;
-      }
-      if (!(asset.blob instanceof Blob)) throw new Error('无法读取项目中的本地图片，请重新导入。');
-      totalBytes += asset.blob.size;
+      const portable = await portableAssetRecord(asset, readBlobAsDataUrl);
+      totalBytes += portable.bytes;
       if (totalBytes > MAX_PROJECT_ASSET_BYTES) throw new Error('本地图片总大小超过 40 MB；请先压缩或减少本项目使用的图片，再导出。');
-      const dataUrl = await readBlobAsDataUrl(asset.blob);
-      assets.push({ id: asset.id, name: asset.name || '本地图片', type: asset.type || asset.blob.type || 'image/png', dataUrl });
-      sources.set(asset.id, dataUrl);
+      assets.push(portable.record);
+      sources.set(asset.id, portable.source);
     }
     return { assets, sources };
   }
@@ -1888,21 +1971,14 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     return url.href;
   }
 
-  function parseCodeDraft(text) {
-    const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-    const data = JSON.parse(cleaned);
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('AI 回复格式不符合要求；请再试一次。');
-    if (Object.keys(data).some((key) => !['reply', 'summary', 'css', 'js'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
-    const reply = String(data.reply || data.summary || '').trim().slice(0, 1200);
-    const hasCss = Object.hasOwn(data, 'css') && data.css !== null;
-    const hasJs = Object.hasOwn(data, 'js') && data.js !== null;
-    if ((hasCss && typeof data.css !== 'string') || (hasJs && typeof data.js !== 'string')) throw new Error('AI 返回的 CSS / JavaScript 草稿必须是完整文字。');
-    if ((hasCss && data.css.length > MAX_CUSTOM_CSS) || (hasJs && data.js.length > MAX_CUSTOM_JS)) throw new Error('AI 草稿超过本地项目可保存的代码长度。');
-    if (!reply && !hasCss && !hasJs) throw new Error('AI 回复没有文字或代码草稿。');
-    return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), hasCss, hasJs, css: hasCss ? data.css : undefined, js: hasJs ? data.js : undefined };
+  function staleRequestError() {
+    const error = new Error('请求已取消。');
+    error.name = 'AbortError';
+    error.stale = true;
+    return error;
   }
 
-  async function askAssistant(prompt) {
+  async function askAssistant(prompt, isStale = () => false) {
     const api = settings().visualEditorApi;
     if (!String(api.endpoint || '').trim()) throw new Error('请先填写 Chat Completions API 地址。');
     const endpoint = safeEndpoint(api.endpoint);
@@ -1919,14 +1995,15 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       pseudoElement: component.pseudoElement,
     } : null;
     const previewDoc = typeof sitePreview?.getDocument === 'function' ? sitePreview.getDocument() : null;
-    const visibleAreas = [
+    // 只读取真实预览文档；预览未就绪时明确返回空列表，绝不回退到主酒馆页面，避免上下文自相矛盾。
+    const visibleAreas = previewDoc ? [
       ['聊天区域', '#chat'], ['角色列表', '#rm_print'], ['世界书面板', '#WorldInfo'],
       ['扩展设置', '#extensions_settings2'], ['设置面板', '#power_user_block'],
       ['输入区域', '#send_form'], ['顶部栏', '#top-bar'],
     ].filter(([, selector]) => {
-      const element = (previewDoc || document).querySelector(selector);
+      const element = previewDoc.querySelector(selector);
       return !!element && element.getClientRects().length > 0;
-    }).map(([label]) => label);
+    }).map(([label]) => label) : [];
     const context = {
       request: prompt,
       workbench: {
@@ -1935,7 +2012,8 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         deviceLayout: workbenchMode(),
         viewport: { width: Math.round(viewportWidth()), height: Math.round(viewportHeight()) },
         previewViewport: typeof sitePreview?.getViewport === 'function' ? sitePreview.getViewport() : null,
-        previewPage: previewDoc ? '工作台预览区里同源加载的真实 SillyTavern 页面' : '尚未加载完成',
+        previewReady: !!previewDoc,
+        previewPage: previewDoc ? '工作台预览区里同源加载的真实 SillyTavern 页面' : '预览尚未加载完成（本次没有读取可见页面区域）',
         visiblePageAreas: visibleAreas,
         selected,
       },
@@ -1956,12 +2034,14 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     try {
       const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ model: String(api.model).trim(), messages, temperature: 0.2, max_tokens: 6000 }), signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
       const bodyText = await response.text();
+      if (isStale()) throw staleRequestError();
       if (!response.ok) throw new Error(bodyText.slice(0, 300) || `HTTP ${response.status}`);
       let payload;
       try { payload = JSON.parse(bodyText); } catch { throw new Error('API 返回的不是有效 JSON。'); }
       const content = payload?.choices?.[0]?.message?.content;
       if (typeof content !== 'string') throw new Error('API 回复中没有可读取的建议。');
       const draft = parseCodeDraft(content);
+      if (isStale()) throw staleRequestError();
       if (draft.hasCss || draft.hasJs) {
         const previous = pendingCodeDraft;
         pendingCodeDraft = {
@@ -1996,15 +2076,20 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
     input.value = '';
     isRequesting = true;
+    const seq = ++requestSeq;
+    const stale = () => seq !== requestSeq || !root || isDestroyed;
     renderAssistant();
     try {
-      await askAssistant(prompt);
+      await askAssistant(prompt, stale);
     } catch (error) {
+      // 工作台已关闭或已开始新请求：丢弃这次结果，不把“请求已取消”写进对话，下次打开不会看到残留错误。
+      if (stale()) return;
       const message = error?.name === 'AbortError' ? '请求超时或已取消。' : String(error?.message || error || 'AI 请求失败。').slice(0, 400);
       chatTurns.push({ role: 'assistant', text: `这次没能生成可预览的建议：${message}` });
       chatTurns = chatTurns.slice(-MAX_CHAT_TURNS);
       setStatus(message, true);
     } finally {
+      if (stale()) return;
       isRequesting = false;
       if (root) {
         if (activeTab === 'assistant') renderAssistant();
@@ -2042,12 +2127,11 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (mobileViewButton) { navigateMobileView(mobileViewButton.dataset.veMobileView); return; }
     const deviceButton = event.target.closest('[data-ve-device]');
     if (deviceButton) {
+      // 设备按钮只切换预览 iframe 的逻辑视口；当前窗口的工作台排版（桌面/平板/手机）保持不变。
       project().device = deviceButton.dataset.veDevice;
       tabletPanelOpen = false;
-      if (project().device === 'mobile') mobileView = 'edit';
       save(); renderAll();
       sitePreview?.refreshLayout?.();
-      if (project().device === 'mobile') navigateMobileView('edit', 'auto');
       return;
     }
     const sourceButton = event.target.closest('[data-ve-source]');
@@ -2187,6 +2271,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function open() {
     if (isDestroyed || root) return;
+    requestSeq += 1;
     ensureProject(settings());
     save();
     root = makeRoot();
@@ -2226,11 +2311,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function close() {
+    requestSeq += 1;
     sitePreview?.close();
-    if (!root) { apiKey = ''; pendingSuggestion = null; pendingCodeDraft = null; chatTurns = []; return; }
     requestController?.abort();
     requestController = null;
     isRequesting = false;
+    if (!root) { apiKey = ''; pendingSuggestion = null; pendingCodeDraft = null; chatTurns = []; return; }
     const onResize = root._veResizeHandler;
     if (onResize) {
       window.removeEventListener('resize', onResize);
