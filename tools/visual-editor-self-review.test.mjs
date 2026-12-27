@@ -16,7 +16,8 @@ test('parseCodeDraft accepts strict JSON and fenced JSON', () => {
   const strict = JSON.stringify({ reply: '改成紫色', summary: '聊天文字变紫', css: '#chat .mes_text { color: #a78bfa; }' });
   const parsed = parseCodeDraft(strict);
   assert.equal(parsed.hasCss, true);
-  assert.equal(parsed.hasJs, false);
+  assert.equal('hasJs' in parsed, false);
+  assert.equal('js' in parsed, false);
   assert.equal(parsed.css, '#chat .mes_text { color: #a78bfa; }');
   assert.equal(parseCodeDraft(`\`\`\`json\n${strict}\n\`\`\``).css, '#chat .mes_text { color: #a78bfa; }');
   assert.equal(parseCodeDraft(`\`\`\`\n${strict}\n\`\`\``).reply, '改成紫色');
@@ -40,7 +41,7 @@ test('parseCodeDraft still rejects unknown fields, wrong types, arrays, oversize
   assert.throws(() => parseCodeDraft(JSON.stringify({ reply: 'x', css: '#a{}', script: 'alert(1)' })), /暂不支持的字段/);
   assert.throws(() => parseCodeDraft(JSON.stringify({ reply: 'x', css: { bad: true } })), /必须是完整文字/);
   assert.throws(() => parseCodeDraft(JSON.stringify([{ reply: 'x' }])), /格式不符合要求/);
-  assert.throws(() => parseCodeDraft(JSON.stringify({ reply: 'x', css: 'a'.repeat(120001) })), /超过本地项目可保存的代码长度/);
+  assert.throws(() => parseCodeDraft(JSON.stringify({ reply: 'x', css: 'a'.repeat(120001) })), /超过本地项目可保存的 CSS 长度/);
   assert.throws(() => parseCodeDraft('我觉得可以把背景改成紫色，你试试看。'), /没有可解析的 JSON 代码草稿/);
   assert.throws(() => parseCodeDraft('   '), /AI 回复是空的/);
 });
@@ -48,7 +49,9 @@ test('parseCodeDraft still rejects unknown fields, wrong types, arrays, oversize
 test('extractJsonCandidates finds balanced fragments only and validateCodeDraft is the single validator', () => {
   assert.deepEqual(extractJsonCandidates('a {"reply":"x"} b [1,2] c {"reply":"y"}'), ['{"reply":"x"}', '[1,2]', '{"reply":"y"}']);
   assert.equal(extractJsonCandidates('no braces here').length, 0);
-  assert.equal(validateCodeDraft({ summary: '只答疑' }).hasCss, false);
+  const teach = validateCodeDraft({ summary: '只答疑' });
+  assert.equal(teach.hasCss, false);
+  assert.equal('hasJs' in teach, false);
   assert.doesNotMatch(editor, /eval\(/);
   assert.match(editor, /try \{ data = JSON\.parse\(candidate\); \} catch \{ continue; \}/);
 });
@@ -126,7 +129,8 @@ test('swipeGestureBlocked yields to form controls, sliders and horizontally scro
 
 test('inline preview keeps a visible reload entry and recovers from lost or cross-origin pages', () => {
   assert.match(preview, /<div class="cue-ve-live-quick" data-live="quick" role="group" aria-label="预览快捷操作">[\s\S]*?<button type="button" data-live-action="reload">重新载入预览<\/button>/);
-  assert.match(preview, /const quick = dockPart\('quick'\);\n    if \(quick\) quick\.hidden = show;/);
+  assert.match(preview, /const quick = dockPart\('quick'\);\n    if \(quick\) quick\.hidden = true;/);
+  assert.match(preview, /dock\.hidden = false;/);
   assert.match(preview, /function markPreviewLost\(message\) \{[\s\S]*?lostPreview = true;[\s\S]*?container\?\.classList\.add\('is-lost'\);[\s\S]*?syncDockVisibility\(\);/);
   assert.match(preview, /if \(!win \|\| !doc\) \{\n      if \(!lostPreview\) markPreviewLost\(/);
   assert.match(preview, /if \(!sameOriginUrl\(href\)\) \{\n      if \(!lostPreview\) markPreviewLost\(/);

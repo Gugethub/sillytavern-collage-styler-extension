@@ -1,5 +1,5 @@
 // 新手卡片：每个常用区域“是什么 / 长在哪 / 常改属性会怎样 / 完整 CSS / 换图改哪行 / 常见翻车”。
-// 所有示例 CSS 都是原创模板，默认带 Gugethub 作者注释，可直接复制到“CSS / JS 代码”页。
+// 所有示例 CSS 都是原创模板，默认带 Gugethub 作者注释，可直接复制到“CSS 代码”页。
 import { wordBreakdown } from './target-translate.js';
 
 export const PROPERTY_GLOSSARY = {

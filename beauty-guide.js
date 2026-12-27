@@ -423,7 +423,20 @@ export function recipeCssText(selector, value = {}) {
   const clean = String(selector || '').trim() || '选择器';
   const declarations = recipeDeclarations(value);
   if (!declarations.length) return `${clean} {\n  /* 还没有启用材质、纹理或位置设置 */\n}`;
-  return `${clean} {\n${declarations.map((item) => `  ${item.property}: ${item.value};`).join('\n')}\n}`;
+  const rule = `${clean} {\n${declarations.map((item) => `  ${item.property}: ${item.value};`).join('\n')}\n}`;
+  // 酒馆的“关闭模糊”开关会给 body.no-blur * 加 !important 取消 backdrop-filter，
+  // 还会用 body.no-blur #top-bar / #send_form 强制改回底色。
+  // 材质要真的生效，必须再给一条优先级更高的规则，否则预览里看不到模糊或底色。
+  const backdrop = declarations.find((item) => item.property === 'backdrop-filter');
+  const background = declarations.find((item) => item.property === 'background-color');
+  if (!backdrop && !background) return rule;
+  const guard = [];
+  if (background) guard.push(`  background-color: ${background.value.replace(/\s*!important\s*$/i, '')} !important;`);
+  if (backdrop) {
+    const blur = backdrop.value.replace(/\s*!important\s*$/i, '');
+    guard.push(`  backdrop-filter: ${blur} !important;`, `  -webkit-backdrop-filter: ${blur} !important;`);
+  }
+  return `${rule}\n\n/* 酒馆关闭模糊（body.no-blur）时也保留材质底色和毛玻璃 */\nhtml body.no-blur ${clean} {\n${guard.join('\n')}\n}`;
 }
 
 // ---------- 全局变量 :root ----------
@@ -538,7 +551,7 @@ export const GUIDE_CHAPTERS = [
     steps: [
       '方法一（最准）：打开「真实预览」→「点选当前页面区域」→ 点你想改的东西；面板会显示它的类名。点「类名发到代码区」，选择器会直接写进 CSS 编辑框，光标停在花括号里。',
       '方法二（找白话名）：「选区域」页搜索“聊天气泡”“头像”“输入栏”等大白话，点右边的「说明」看它是什么、对应哪个类名、怎么用。',
-      '方法三（找已有代码）：在「CSS / JS 代码」页用“查找”定位已有选择器，照着改。',
+      '方法三（找已有代码）：在「CSS 代码」页用“查找”定位已有选择器，照着改。',
       '不确定时先只改一行 background 或 border，看预览有没有反应——有反应就找对了。',
     ],
     examples: [
@@ -577,7 +590,7 @@ export const GUIDE_CHAPTERS = [
   {
     id: 'images',
     title: '4 · 图源与引图：图片从哪来、怎么放进 CSS',
-    summary: '零基础也能换图：先选图源（本地导入或 HTTPS 直链），再决定它铺满、居中还是平铺。下面每种写法都是完整 CSS，直接贴进「CSS / JS 代码」即可，换图只改注释里标着“换图”的那一行。',
+    summary: '零基础也能换图：先选图源（本地导入或 HTTPS 直链），再决定它铺满、居中还是平铺。下面每种写法都是完整 CSS，直接贴进「CSS 代码」即可，换图只改注释里标着“换图”的那一行。',
     terms: [
       { term: '本地图片导入', official: 'data:image 数据地址', plain: '在扩展里导入本地图片后，导出 CSS 时会自动把图片内嵌成 data:image/... 开头的长地址，换设备也能显示；不要手写电脑本地路径。', code: 'background-image: url("data:image/png;base64,...");' },
       { term: '图床直链', official: 'https:// 图片直链', plain: '把图片传到能公开访问的图床，拿到“直接打开就是图片”的 https 地址；不要用 blob:、file:// 或电脑路径（C:\\...），换设备或刷新就失效。', code: 'background-image: url("https://i.example.com/bg.webp");' },
@@ -594,7 +607,7 @@ export const GUIDE_CHAPTERS = [
     steps: [
       '本地图：在扩展面板导入本地图片，导出 CSS 时自动内嵌成 data:image，换设备也能用。',
       '网络图：找一个能公开访问的 https 图片直链（直接打开就是图片），不要用 blob: 或本地路径。',
-      '把下面任意一段完整代码复制到「CSS / JS 代码」；换图时只改注释里写着“换图”的那一行 url("...")。',
+      '把下面任意一段完整代码复制到「CSS 代码」；换图时只改注释里写着“换图”的那一行 url("...")。',
       '改完看中央真实预览；背景类改 #bg1，气泡类改 .mes_text，头像类改 .avatar img。',
     ],
     examples: [
@@ -658,7 +671,7 @@ export const GUIDE_CHAPTERS = [
     terms: [
       { term: '颜色写法', official: 'hex / rgb / rgba / hsl', plain: '#e8c27a 是十六进制；rgba(232,194,122,.4) 最后一位是透明度，0 全透 1 不透。', code: 'rgba(232, 194, 122, 0.4)' },
       { term: '材质面', official: 'surface / material', plain: '底色 + 渐变高光 + 边框 + 阴影 + 模糊的组合，决定“摸起来像什么”。', code: 'background: linear-gradient(135deg, rgba(255,255,255,.34), rgba(255,255,255,.05));' },
-      { term: '背景模糊', official: 'backdrop-filter', plain: '把元素背后的画面模糊掉，毛玻璃的关键。部分旧浏览器不支持。', code: 'backdrop-filter: blur(12px) saturate(1.25);' },
+      { term: '背景模糊', official: 'backdrop-filter', plain: '把元素背后的画面模糊掉，毛玻璃的关键。部分旧浏览器不支持。', code: 'backdrop-filter: blur(12px) saturate(1.25) !important;' },
       { term: '纹理', official: 'texture / pattern', plain: '叠在底色上的小图案：噪点、网格、圆点、扫描线、斜纹。用 SVG data URI 或 repeating-linear-gradient 生成，不依赖外部图片。', code: 'background-image: url("data:image/svg+xml,…");' },
       { term: '质量 / 质感', official: 'shadow / border / filter', plain: '阴影分轻柔、悬浮、内凹、发光、描边光圈；滤镜可以调对比度和饱和度，让画面更“锐”或更柔和。', code: 'box-shadow: 0 14px 34px rgba(0,0,0,.3);' },
       { term: '滤镜', official: 'filter', plain: '对元素整体调色：brightness() 亮度、contrast() 对比度、saturate() 饱和度、blur() 模糊。', code: 'filter: brightness(1.05) saturate(0.9);' },
@@ -673,7 +686,7 @@ export const GUIDE_CHAPTERS = [
       {
         title: '毛玻璃 + 噪点纹理 + 悬浮投影',
         note: '这是「材质面：毛玻璃 + 纹理：噪点 + 质感：悬浮投影」大致生成的写法。',
-        code: '.mes_text {\n  background-color: rgba(143, 183, 232, 0.16);\n  background-image: url("data:image/svg+xml,%3Csvg … %3E"), linear-gradient(135deg, rgba(255,255,255,.34), rgba(255,255,255,.05) 55%, rgba(255,255,255,.18));\n  background-size: 160px 160px, 100% 100%;\n  background-repeat: repeat, no-repeat;\n  background-position: center;\n  backdrop-filter: blur(12px) saturate(1.25);\n  -webkit-backdrop-filter: blur(12px) saturate(1.25);\n  border: 1px solid rgba(255,255,255,.37);\n  box-shadow: 0 14px 34px rgba(0,0,0,.3), 0 3px 8px rgba(0,0,0,.22);\n  border-radius: 14px;\n}',
+        code: '#chat .mes_text {\n  background-color: rgba(143, 183, 232, 0.16);\n  background-image: url("data:image/svg+xml,%3Csvg … %3E"), linear-gradient(135deg, rgba(255,255,255,.34), rgba(255,255,255,.05) 55%, rgba(255,255,255,.18));\n  background-size: 160px 160px, 100% 100%;\n  background-repeat: repeat, no-repeat;\n  background-position: center;\n  backdrop-filter: blur(12px) saturate(1.25) !important;\n  -webkit-backdrop-filter: blur(12px) saturate(1.25) !important;\n  border: 1px solid rgba(255,255,255,.37);\n  box-shadow: 0 14px 34px rgba(0,0,0,.3), 0 3px 8px rgba(0,0,0,.22);\n  border-radius: 14px;\n}',
       },
       {
         title: '纯 CSS 纸张颗粒（不用图片）',
@@ -685,12 +698,12 @@ export const GUIDE_CHAPTERS = [
   {
     id: 'effects',
     title: '6 · 效果教程：常见美化效果怎么算出来',
-    summary: '不用会创作：每种常见效果其实就几条属性。先看一句话原理，再把完整代码贴到「CSS / JS 代码」，按“在哪试”的区域看效果；每段都能单独用。',
+    summary: '不用会创作：每种常见效果其实就几条属性。先看一句话原理，再把完整代码贴到「CSS 代码」，按“在哪试”的区域看效果；每段都能单独用。',
     terms: [
       { term: '圆角', official: 'border-radius', plain: '原理：把矩形的四个角切成圆弧，数值越大越圆。在哪试：聊天气泡 .mes_text、输入栏 #send_form。', code: '.mes_text {\n  border-radius: 16px; /* 圆角 16px，越大越圆 */\n}' },
       { term: '胶囊', official: 'border-radius: 999px', plain: '原理：把圆角设得比元素高度还大，两端就变成半圆。在哪试：输入栏 #send_form、快捷回复按钮 .qr--button。', code: '#send_form {\n  border-radius: 999px; /* 999px 就是胶囊圆角 */\n  padding: 6px 12px; /* 上下左右留一点空，胶囊才好看 */\n}' },
       { term: '圆形头像', official: 'border-radius: 50% + object-fit', plain: '原理：把正方形头像的圆角设成 50% 变圆，再用 object-fit: cover 让图片铺满不变形。在哪试：消息头像 .avatar img。', code: '.avatar img {\n  border-radius: 50%; /* 裁成圆形 */\n  object-fit: cover; /* 铺满，不变形 */\n  border: 2px solid #e8c27a; /* 可选：金色描边 */\n}' },
-      { term: '毛玻璃', official: 'backdrop-filter + 半透明底 + 细边框', plain: '原理：半透明底色让背景透出来，backdrop-filter: blur() 把背后的画面模糊，再加一条细边框提亮边缘。在哪试：聊天气泡 .mes_text、抽屉 .drawer-content。', code: '.mes_text {\n  background: rgba(24, 24, 32, 0.55); /* 半透明底 */\n  backdrop-filter: blur(10px); /* 背后的内容模糊 */\n  -webkit-backdrop-filter: blur(10px); /* 兼容写法 */\n  border: 1px solid rgba(255, 255, 255, 0.18); /* 细边框 */\n}' },
+      { term: '毛玻璃', official: 'backdrop-filter + 半透明底 + 细边框', plain: '原理：半透明底色让背景透出来，backdrop-filter: blur() 把背后的画面模糊，再加一条细边框提亮边缘。在哪试：聊天气泡 .mes_text、抽屉 .drawer-content。', code: '#chat .mes_text {\n  background: rgba(24, 24, 32, 0.55); /* 半透明底 */\n  backdrop-filter: blur(10px) !important; /* 背后的内容模糊 */\n  -webkit-backdrop-filter: blur(10px) !important; /* 兼容写法 */\n  border: 1px solid rgba(255, 255, 255, 0.18); /* 细边框 */\n}' },
       { term: '渐变文字', official: 'background-clip: text', plain: '原理：先铺一层渐变背景，再把背景裁剪成文字的形状，文字本身设透明，就只剩渐变字。在哪试：消息名字 .ch_name、加粗字 .mes_text strong。', code: '.ch_name {\n  background: linear-gradient(90deg, #f4e3b2, #c9a45c); /* 金色渐变 */\n  -webkit-background-clip: text; /* 把渐变裁进文字里 */\n  background-clip: text; /* 标准写法 */\n  color: transparent; /* 文字本身透明 */\n}' },
       { term: '发光描边', official: 'border + box-shadow', plain: '原理：一条细边框负责“描边”，再用 box-shadow 的外发光负责“亮起来”，两者颜色一致最自然。在哪试：聊天气泡 .mes_text、按钮 #send_but。', code: '.mes_text {\n  border: 1px solid rgba(232, 194, 122, 0.7); /* 描边 */\n  box-shadow: 0 0 14px rgba(232, 194, 122, 0.35); /* 外发光 */\n}' },
       { term: '阴影层次', official: '多层 box-shadow', plain: '原理：用逗号叠两层阴影，近处小而深、远处大而淡，看起来就立体。在哪试：聊天气泡 .mes_text、弹窗 .popup。', code: '.mes_text {\n  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.3); /* 近处小阴影 + 远处大阴影 */\n}' },
@@ -706,7 +719,7 @@ export const GUIDE_CHAPTERS = [
       {
         title: '不想自己调？直接用抄作业模板库',
         note: '工作台里的「抄作业模板库」有 14 套现成效果（毛玻璃气泡、黑金顶栏、纸张手账、渐变文字、圆形发光头像等），套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
-        code: '/* 模板示例：毛玻璃气泡（作者：Gugethub） */\n.mes_text {\n  background: rgba(24, 24, 32, 0.55); /* 半透明深色底 */\n  backdrop-filter: blur(10px); /* 毛玻璃 */\n  border: 1px solid rgba(255, 255, 255, 0.18); /* 细白边 */\n  border-radius: 18px; /* 圆角 */\n  color: #f2eee6; /* 文字颜色 */\n}',
+        code: '/* 模板示例：毛玻璃气泡（作者：Gugethub） */\n#chat .mes_text {\n  background: rgba(24, 24, 32, 0.55); /* 半透明深色底 */\n  backdrop-filter: blur(10px) !important; /* 毛玻璃 */\n  border: 1px solid rgba(255, 255, 255, 0.18); /* 细白边 */\n  border-radius: 18px; /* 圆角 */\n  color: #f2eee6; /* 文字颜色 */\n}',
       },
     ],
   },
@@ -744,7 +757,7 @@ export const GUIDE_CHAPTERS = [
       { term: '先后顺序', official: '层叠顺序', plain: '一样具体时，写在后面的赢。工作台里“规则覆盖顺序”数字越大越靠后。', code: '/* 后写的覆盖先写的 */' },
       { term: '强制优先', official: '!important', plain: '让这一条盖过普通规则；能用更具体的选择器解决就别滥用，否则以后很难改。', code: 'color: #fff !important;' },
       { term: '作用范围', official: 'selector scope', plain: '“所有匹配位置”改全部同类；“仅刚才点选的这一处”只改一个元素；“同类消息”只改同一角色消息里的这一处。', code: '' },
-      { term: '行内样式', official: 'inline style', plain: '写在 HTML 标签 style="" 里的样式优先级很高，通常需要 !important 或 JS 才能改。', code: '' },
+      { term: '行内样式', official: 'inline style', plain: '写在 HTML 标签 style="" 里的样式优先级很高，通常要写 !important 才能覆盖。', code: '' },
     ],
     steps: [
       '先确认选择器真的命中：在真实预览里点一下那个元素，看面板显示的类名是否和你的选择器一致。',
@@ -763,9 +776,9 @@ export const GUIDE_CHAPTERS = [
   {
     id: 'full-example',
     title: '9 · 一套完整参考：从 :root 到消息气泡',
-    summary: '把前面几章拼起来：全局变量存字体和主色，背景用图床直链，气泡用毛玻璃材质，头像裁圆，输入栏加一点纹理。可以整段复制到「CSS / JS 代码」里再改。',
+    summary: '把前面几章拼起来：全局变量存字体和主色，背景用图床直链，气泡用毛玻璃材质，头像裁圆，输入栏加一点纹理。可以整段复制到「CSS 代码」里再改。',
     steps: [
-      '整段复制后先粘贴到「CSS / JS 代码」，预览会立刻显示。',
+      '整段复制后先粘贴到「CSS 代码」，预览会立刻显示。',
       '把 --theme-img 的地址换成你自己的图床直链，或者删掉背景那一段。',
       '逐段注释掉不想要的部分（在 CSS 里用 /* 和 */ 包起来），看预览变化。',
     ],
@@ -773,7 +786,7 @@ export const GUIDE_CHAPTERS = [
       {
         title: '完整参考 CSS（可直接复制）',
         note: '作者：Gugethub。仅作学习参考，请换成你自己的图源和配色。',
-        code: '/* 作者：Gugethub */\n:root {\n  --theme-font: "Noto Serif SC", "Songti SC", serif;\n  --theme-accent: #e8c27a;\n  --theme-bg: #0e1219;\n  --theme-img: url("https://i.example.com/bg.webp");\n  --theme-radius: 16px;\n}\n\nbody {\n  font-family: var(--theme-font);\n  background-color: var(--theme-bg);\n  background-image: var(--theme-img);\n  background-size: cover;\n  background-position: center;\n  background-attachment: fixed;\n}\n\n#chat {\n  background: rgba(8, 12, 20, 0.45);\n  backdrop-filter: blur(6px);\n}\n\n.mes {\n  margin-bottom: 10px;\n}\n\n.mes_text {\n  background-color: rgba(143, 183, 232, 0.14);\n  background-image: linear-gradient(135deg, rgba(255,255,255,.32), rgba(255,255,255,.04) 55%, rgba(255,255,255,.16));\n  background-size: 100% 100%;\n  background-repeat: no-repeat;\n  backdrop-filter: blur(12px) saturate(1.25);\n  -webkit-backdrop-filter: blur(12px) saturate(1.25);\n  border: 1px solid rgba(255,255,255,.34);\n  border-radius: var(--theme-radius);\n  box-shadow: 0 8px 28px rgba(0,0,0,.26), inset 0 1px 0 rgba(255,255,255,.4);\n  padding: 12px 16px;\n  color: #f4f1ea;\n}\n\n.avatar img {\n  border-radius: 50%;\n  object-fit: cover;\n  border: 2px solid var(--theme-accent);\n  box-shadow: 0 0 12px rgba(232, 194, 122, 0.35);\n}\n\n#send_form {\n  background-color: rgba(14, 18, 25, 0.86);\n  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 6px, transparent 6px 16px);\n  border-top: 1px solid var(--theme-accent);\n}',
+        code: '/* 作者：Gugethub */\n:root {\n  --theme-font: "Noto Serif SC", "Songti SC", serif;\n  --theme-accent: #e8c27a;\n  --theme-bg: #0e1219;\n  --theme-img: url("https://i.example.com/bg.webp");\n  --theme-radius: 16px;\n}\n\nbody {\n  font-family: var(--theme-font);\n  background-color: var(--theme-bg);\n  background-image: var(--theme-img);\n  background-size: cover;\n  background-position: center;\n  background-attachment: fixed;\n}\n\n#chat {\n  background: rgba(8, 12, 20, 0.45);\n  backdrop-filter: blur(6px) !important;\n}\n\n.mes {\n  margin-bottom: 10px;\n}\n\n#chat .mes_text {\n  background-color: rgba(143, 183, 232, 0.14);\n  background-image: linear-gradient(135deg, rgba(255,255,255,.32), rgba(255,255,255,.04) 55%, rgba(255,255,255,.16));\n  background-size: 100% 100%;\n  background-repeat: no-repeat;\n  backdrop-filter: blur(12px) saturate(1.25) !important;\n  -webkit-backdrop-filter: blur(12px) saturate(1.25) !important;\n  border: 1px solid rgba(255,255,255,.34);\n  border-radius: var(--theme-radius);\n  box-shadow: 0 8px 28px rgba(0,0,0,.26), inset 0 1px 0 rgba(255,255,255,.4);\n  padding: 12px 16px;\n  color: #f4f1ea;\n}\n\n.avatar img {\n  border-radius: 50%;\n  object-fit: cover;\n  border: 2px solid var(--theme-accent);\n  box-shadow: 0 0 12px rgba(232, 194, 122, 0.35);\n}\n\n#send_form {\n  background-color: rgba(14, 18, 25, 0.86);\n  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 6px, transparent 6px 16px);\n  border-top: 1px solid var(--theme-accent);\n}',
       },
     ],
     refs: ['body', '#chat', '.mes', '.mes_text', '.avatar img', '#send_form'],
@@ -843,7 +856,11 @@ export function guideCheatSheet() {
     '引图三种来源：本地图片导入（导出内嵌 data:image）、图床 https 直链（公开可访问，不要 blob:/本地路径）、CSS 里 url("https://...")；换图只改那一行 url。',
     '背景图四件套：background-image（图）、background-size（cover 铺满 / contain 完整 / 320px auto 固定宽）、background-position（center 居中）、background-repeat（no-repeat 一张）。',
     '压暗蒙版：background-image: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("图片"); 渐变写前面当蒙版。',
-    '抄作业模板库：14 套现成效果，套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
+    '抄作业模板库：15 套现成效果（含 1 套整站「墨金玻璃酒馆」整套示例），套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
+    '整套示例怎么用：模板库第一张「整套示例：墨金玻璃酒馆（整站）」→ 展开看代码 → 一键追加到 CSS 代码区；想换颜色改 :root 里的 --demo-gold / --demo-ink / --demo-paper，想换图找注释里“换图改这一行”。',
+    '一套完整 CSS 长什么样：:root 变量 → body 全站底色 → #top-bar 顶栏 → #chat 聊天区 → #chat .mes 消息壳 → #chat .mes_text 正文气泡 → .avatar img 头像 → #send_form / #send_textarea 输入栏 → #send_but 发送按钮 → 滚动条。',
+    '常用小整段（可直接贴）：毛玻璃气泡 = background: rgba(255,255,255,.07); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.24); border-radius: 14px;',
+    '常用小整段（可直接贴）：圆形金边头像 = .avatar img { border-radius: 50%; border: 2px solid #e8c27a; box-shadow: 0 0 16px rgba(232,194,122,.34); object-fit: cover; }',
     '教学回答格式：先给完整可复制 CSS 模板（每行白话注释）→ 告诉换图改第几行 → 告诉去哪看效果；再看“效果教程”和“图源与引图”章。',
   ].join('\n');
 }
@@ -957,7 +974,7 @@ function selectorWriteWhere(target, card, hierarchy) {
   const selector = target.selector;
   const example = exampleCss(target);
   const items = [
-    { title: '工作台 → CSS / JS 代码（最常用）', text: `把 ${selector} { … } 写进代码区，预览会立刻变化。下面这段可以直接复制，改颜色就能用。`, code: example },
+    { title: '工作台 → CSS 代码（最常用）', text: `把 ${selector} { … } 写进代码区，预览会立刻变化。下面这段可以直接复制，改颜色就能用。`, code: example },
     { title: '工作台 → 配方与属性（不想手写时）', text: `先点“加入项目”，再到右侧“配方与属性”调颜色、材质、圆角、边距；工作台会自动生成 CSS，不用自己拼选择器。` },
   ];
   if (hierarchy.hasRoot) {
@@ -1010,7 +1027,7 @@ export function describeTarget(target, { live } = {}) {
   ] : [
     `点「加入项目」，左侧会多出这个区域；到「配方与属性」里调颜色、材质、纹理、裁剪、边距和位置。`,
     '或者点「真实预览 → 点选当前页面区域」，在真实酒馆页面点一下它，再点「类名发到代码区」，选择器会直接写进 CSS 编辑框。',
-    `也可以自己在「CSS / JS 代码」里写 ${target.selector} { … }；不知道写什么，先复制下面的参考代码，只改颜色试效果。`,
+    `也可以自己在「CSS 代码」里写 ${target.selector} { … }；不知道写什么，先复制下面的参考代码，只改颜色试效果。`,
     `通用做法：${note.how}`,
   ];
   let liveNote = '预览还没加载完成，暂时不能统计当前页面命中数量。';
@@ -1221,7 +1238,7 @@ export function localTeachReply(prompt, targets, limit = 6) {
         reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再一步步教你改：\n\n「${card.name}」${card.what}\n\n它在页面哪里：${card.where}\n\n换图：${card.imageHint}\n\n改完去哪看：中央真实预览会立刻变；聊天背景在消息和输入栏后面，也可以把预览切到“手机”尺寸看竖屏裁切。`,
         steps: [
           '先选图：本地图片在扩展面板导入图源（导出时会内嵌 data:image，换设备也能用）；网络图要 https 直链，直接打开就是图片，不要用 blob: 或本地路径。',
-          '把下面完整 CSS 复制到「CSS / JS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
+          '把下面完整 CSS 复制到「CSS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
           `换图改第 ${card.imageLine} 行：${card.imageHint}`,
           '想调暗一点：改第 3 行 linear-gradient 里 rgba(0, 0, 0, 0.45) 的最后一个数字（0.3~0.55 比较稳）。',
           '看中央真实预览确认效果；满意后保留，不满意就删掉这段规则。',
@@ -1254,7 +1271,7 @@ export function localTeachReply(prompt, targets, limit = 6) {
   return {
     reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再告诉你怎么改：\n\n最接近的是「${top.label}」，类名 ${top.selector}（${top.group}）。${card?.what || note.what}\n\n它在页面哪里：${card?.where || note.how}\n\n换图：${card?.imageHint || '这张卡片默认没有图片，想加图就在规则里加一行 background-image: url("https://你的图片直链");'} \n\n改完去哪看：${previewWhere}`,
     steps: [
-      '把下面完整 CSS 复制到「CSS / JS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
+      '把下面完整 CSS 复制到「CSS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
       `换图改第 ${card?.imageLine || 3} 行：${card?.imageHint || '把 url("...") 里的地址换成你的图片直链'}。`,
       '先改一个值（颜色、圆角、透明度）看一次预览，确认找对了位置再继续。',
       '确认后可以到「配方与属性」继续加材质面、纹理、裁剪和边距；其他区域和 :root 变量不要动。',

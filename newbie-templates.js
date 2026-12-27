@@ -1,18 +1,170 @@
-// 抄作业模板库：每套模板都是可直接追加到“CSS / JS 代码”的完整 CSS。
+// 抄作业模板库：每套模板都是可直接追加到“CSS 代码”的完整 CSS。
 // 追加时不覆盖已有代码；模板默认带 Gugethub 作者注释，全部为原创写法。
 
 export const NEWBIE_TEMPLATES = [
+  {
+    id: 'full-site-demo',
+    name: '整套示例：墨金玻璃酒馆（整站）',
+    suitable: '整站一起用：顶栏、聊天区、气泡正文、头像、输入栏、发送按钮（#top-bar、#chat、.mes_text、.avatar img、#send_form、#send_but）',
+    effect: '一套能直接用的完整示例：拉丝金属顶栏 + 皮革聊天背景 + 毛玻璃气泡 + 纸张用户消息 + 哑光输入栏 + 金色霓虹发送按钮。全部是真实酒馆页面选择器，追加后立刻能在中央真实预览里看到整站变化。',
+    tags: ['整套示例', '整站', '六种材质', '黑金'],
+    code: `/* 整套示例：墨金玻璃酒馆 · 作者：Gugethub
+   这是一整套可以直接用的整站美化，不是零散小抄。
+   用法：先看中央真实预览；想换颜色就改下面 :root 里的三个变量，想换图就找写着“换图改这一行”的位置。
+   适用：官方 SillyTavern 1.20.1 的真实页面（顶栏 #top-bar、聊天区 #chat、气泡 .mes_text、头像 .avatar img、输入栏 #send_form、发送按钮 #send_but）。 */
+
+:root {
+  --demo-gold: #e8c27a; /* 全站主色：金色，改这里就能一起换色 */
+  --demo-ink: #0e1118; /* 全站深色底：黑蓝色 */
+  --demo-paper: #f5ecd9; /* 纸张气泡的米色 */
+}
+
+body {
+  background: radial-gradient(circle at 50% 0%, #1c2030 0%, #0b0d13 58%, #07080c 100%); /* 整站最底层背景：上方微亮、下方压暗 */
+  color: #f4ead6; /* 全站默认文字颜色：暖白 */
+}
+
+/* ① 顶栏：拉丝金属材质 */
+#top-bar {
+  background-color: #161a22; /* 金属底色 */
+  background-image: linear-gradient(105deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 28%, rgba(255,255,255,0.10) 52%, rgba(255,255,255,0) 74%), linear-gradient(180deg, #252a35, #10131a); /* 两层高光带：像拉丝金属反光 */
+  border-bottom: 1px solid rgba(232, 194, 122, 0.55); /* 底部金色细线 */
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12); /* 外投影 + 顶部内高光 */
+  color: #f4e3b2; /* 顶栏图标和文字：浅金色 */
+}
+
+#top-bar .drawer-icon,
+#top-bar .drawer-icon.openIcon {
+  color: #f4e3b2; /* 顶栏图标颜色 */
+  text-shadow: 0 0 10px rgba(232, 194, 122, 0.35); /* 图标周围一点柔光 */
+}
+
+/* ② 聊天区背景：皮革材质 */
+#chat {
+  background-color: #17110e; /* 深棕皮革底色 */
+  background-image: radial-gradient(circle at 50% 45%, rgba(90, 58, 38, 0.32) 0%, rgba(0, 0, 0, 0.62) 78%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(0,0,0,0.18)); /* 中间微亮、四周暗角，像皮革压纹 */
+  background-size: 100% 100%, 100% 100%; /* 两层背景都铺满 */
+  border: 1px solid rgba(232, 194, 122, 0.18); /* 聊天区细金边 */
+  border-radius: 18px; /* 聊天区圆角 */
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.45), 0 14px 36px rgba(0, 0, 0, 0.35); /* 内阴影做皮革厚度 + 外投影 */
+}
+
+/* ③ 每条消息外壳：半透明深色卡片 */
+#chat .mes {
+  background: rgba(20, 23, 32, 0.72); /* 消息外壳半透明深色底 */
+  border: 1px solid rgba(232, 194, 122, 0.22); /* 金色细边 */
+  border-radius: 16px; /* 消息卡片圆角 */
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26); /* 消息卡片投影 */
+}
+
+/* ④ 角色消息正文：毛玻璃材质 */
+#chat .mes_text {
+  background-color: rgba(255, 255, 255, 0.07); /* 很淡的白色半透明底，透出皮革背景 */
+  background-image: linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.02)); /* 斜向柔光，像玻璃反光 */
+  backdrop-filter: blur(12px) saturate(1.25) !important; /* 毛玻璃：把背后内容模糊并稍微提亮颜色；!important 用来压过酒馆“关闭模糊”的默认规则 */
+  -webkit-backdrop-filter: blur(12px) saturate(1.25) !important; /* 苹果/部分手机浏览器兼容写法 */
+  border: 1px solid rgba(255, 255, 255, 0.24); /* 玻璃细白边 */
+  border-radius: 14px; /* 气泡圆角 */
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.16); /* 外投影 + 顶部内高光 */
+  color: #f7f2e8; /* 正文文字：暖白 */
+  line-height: 1.78; /* 行距放松，长文更好读 */
+  padding: 14px 16px; /* 正文四周留白 */
+}
+
+/* ⑤ 用户消息正文：纸张材质（和角色气泡形成对比） */
+#chat .mes[is_user="true"] .mes_text {
+  background-color: var(--demo-paper); /* 米色纸张底 */
+  background-image: repeating-linear-gradient(0deg, rgba(120, 92, 55, 0.05) 0px, rgba(120, 92, 55, 0.05) 1px, transparent 1px, transparent 26px), linear-gradient(180deg, #fffaf0, #efe2ca); /* 横向纸纹 + 从上到下的纸张明暗 */
+  backdrop-filter: none !important; /* 纸张不需要毛玻璃 */
+  -webkit-backdrop-filter: none !important; /* 同上，兼容写法 */
+  border: 1px solid rgba(120, 92, 55, 0.32); /* 纸张边线 */
+  border-radius: 6px; /* 小圆角更像纸 */
+  box-shadow: 4px 4px 0 rgba(90, 70, 45, 0.22); /* 偏移硬阴影，像纸叠起来 */
+  color: #3b2f24; /* 深棕文字，保证在纸上看得清 */
+}
+
+/* ⑥ 头像：圆形 + 金色描边 */
+.avatar img {
+  border-radius: 50%; /* 头像裁成圆形 */
+  border: 2px solid var(--demo-gold); /* 金色头像边 */
+  box-shadow: 0 0 16px rgba(232, 194, 122, 0.34); /* 头像外发光 */
+  object-fit: cover; /* 图片铺满不变形 */
+}
+
+/* ⑦ 输入栏：哑光磨砂材质 */
+#send_form {
+  background-color: #1d202b; /* 哑光深色底 */
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0)); /* 顶部一层很淡的柔光，避免死黑 */
+  border: 1px solid rgba(255, 255, 255, 0.14); /* 细边 */
+  border-radius: 16px; /* 输入栏圆角 */
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08); /* 外投影 + 顶部内高光 */
+  color: #f4f0e8; /* 输入栏文字颜色 */
+}
+
+#send_textarea {
+  background: #12151e; /* 输入框比外框更深一点 */
+  color: #f4f0e8; /* 输入框文字：暖白 */
+  border: 1px solid rgba(255, 255, 255, 0.12); /* 输入框细边 */
+  border-radius: 10px; /* 输入框圆角 */
+  caret-color: var(--demo-gold); /* 输入光标用金色，方便看见 */
+}
+
+#send_textarea::placeholder {
+  color: #b9ad95; /* 提示文字用浅米色，不要用纯灰导致看不清 */
+}
+
+/* ⑧ 发送按钮：霓虹灯牌材质（用 #send_form #send_but 提高优先级，压过酒馆自带的 border: none） */
+#send_form #send_but {
+  background: #0b0d14; /* 灯牌深色底 */
+  color: #ffe3a3; /* 灯牌文字：亮金色 */
+  border: 1px solid var(--demo-gold); /* 灯管一样的金色边框 */
+  border-radius: 10px; /* 灯牌圆角 */
+  box-shadow: 0 0 14px rgba(232, 194, 122, 0.55), inset 0 0 10px rgba(232, 194, 122, 0.18); /* 外发光 + 内发光 */
+  text-shadow: 0 0 8px rgba(232, 194, 122, 0.55); /* 文字也带一点灯管光 */
+}
+
+/* ⑨ 酒馆“关闭模糊”开关的保护：默认主题会把顶栏和输入栏的底色强制改回灰色，
+   下面两条优先级更高，保证金属顶栏和哑光输入栏的底色不被盖掉。 */
+html body.no-blur #top-bar {
+  background-color: #161a22 !important; /* 和上面顶栏的金属底色保持一致 */
+}
+html body.no-blur #send_form {
+  background-color: #1d202b !important; /* 和上面输入栏的哑光底色保持一致 */
+}
+
+/* ⑩ 滚动条：改细，不抢画面 */
+#chat::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 8px; /* 竖向滚动条宽度 */
+  height: 8px; /* 横向滚动条高度 */
+}
+
+#chat::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  background: rgba(232, 194, 122, 0.45); /* 滑块：半透明金色 */
+  border-radius: 99px; /* 滑块两头变圆 */
+}
+
+#chat::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.18); /* 滚动条轨道：很淡的深色 */
+}
+
+/* 想换成自己的图片背景？把下面这一行取消注释，并把 https://你的图片直链 换成图床 https 直链；本地图片请先在“图源”里导入再复制它的地址。
+#chat { background-image: linear-gradient(rgba(7,8,12,0.72), rgba(7,8,12,0.82)), url("https://你的图片直链"); background-size: cover; background-position: center; }
+*/`,
+  },
   {
     id: 'glass-bubble',
     name: '毛玻璃气泡',
     suitable: '聊天气泡正文（.mes_text）',
     effect: '半透明深色底 + 背景模糊 + 细白边，像磨砂玻璃，透出后面的聊天背景。',
     tags: ['气泡', '毛玻璃', '深色'],
-    code: `/* 模板：毛玻璃气泡 · 适用：.mes_text（作者：Gugethub） */
-.mes_text {
+    code: `/* 模板：毛玻璃气泡 · 适用：#chat .mes_text（作者：Gugethub） */
+#chat .mes_text {
   background: rgba(24, 24, 32, 0.55); /* 半透明深色底：透出背景 */
-  backdrop-filter: blur(10px); /* 毛玻璃：把背后的内容模糊 */
-  -webkit-backdrop-filter: blur(10px); /* 苹果/部分手机浏览器兼容 */
+  backdrop-filter: blur(10px) !important; /* 毛玻璃：把背后的内容模糊；!important 压过酒馆“关闭模糊”的默认规则 */
+  -webkit-backdrop-filter: blur(10px) !important; /* 苹果/部分手机浏览器兼容 */
   border: 1px solid rgba(255, 255, 255, 0.18); /* 细白边，让边缘更清楚 */
   border-radius: 18px; /* 圆角 */
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28); /* 柔和投影 */
@@ -170,8 +322,8 @@ export const NEWBIE_TEMPLATES = [
 #right-nav-panel,
 #user-settings-block {
   background: rgba(18, 18, 28, 0.72); /* 半透明深色底 */
-  backdrop-filter: blur(14px); /* 毛玻璃 */
-  -webkit-backdrop-filter: blur(14px); /* 兼容写法 */
+  backdrop-filter: blur(14px) !important; /* 毛玻璃；!important 压过酒馆“关闭模糊”的默认规则 */
+  -webkit-backdrop-filter: blur(14px) !important; /* 兼容写法 */
   border: 1px solid rgba(255, 255, 255, 0.14); /* 细边框 */
   border-radius: 16px; /* 圆角 */
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); /* 投影 */
@@ -264,8 +416,8 @@ export const NEWBIE_TEMPLATES = [
 #extensions_settings,
 #extensions_settings2 {
   background: rgba(20, 20, 30, 0.68); /* 半透明深色底 */
-  backdrop-filter: blur(12px); /* 毛玻璃 */
-  -webkit-backdrop-filter: blur(12px); /* 兼容写法 */
+  backdrop-filter: blur(12px) !important; /* 毛玻璃；!important 压过酒馆“关闭模糊”的默认规则 */
+  -webkit-backdrop-filter: blur(12px) !important; /* 兼容写法 */
   border: 1px solid rgba(255, 255, 255, 0.12); /* 细边框 */
   border-radius: 14px; /* 圆角 */
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); /* 投影 */

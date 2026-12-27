@@ -12,15 +12,13 @@
     "device": "mobile",
     "components": [],
     "assets": [],
-    "customCss": "/* Agent 生成的 CSS */",
-    "customJs": ""
+    "customCss": "/* Agent 生成的 CSS */"
   }
 }
 ```
 
-- 所有 CSS 放在 `project.customCss`；由于 Agent CSS 可以引用实际仓库中确认的自定义 selector，项目组件列表默认留空，不伪造扩展目录中的 `targetId`。
-- 默认 `customJs` 为空。仅用户明确要求 JavaScript 时，才通过 `--js` 填入。导入 JSON 只保存代码，不会自动执行 JS；扩展的 JS 预览只在手动启动的隔离示例画布内运行。
-- CSS 与 JS 各自上限为 120,000 个字符；超过时脚本会报错，不会截断。
+- 所有 CSS 放在 `project.customCss`；酒馆用户侧自定义只有 CSS，项目只生成 CSS，不生成或执行 JavaScript。由于 Agent CSS 可以引用实际仓库中确认的自定义 selector，项目组件列表默认留空，不伪造扩展目录中的 `targetId`。
+- CSS 上限为 120,000 个字符；超过时脚本会报错，不会截断。
 - 图源列表默认为空。若 CSS 需要图片背景，应引用用户提供的 HTTPS 图源，或把图片作为独立材料交付并在编辑台重新选择；不要生成指向本地临时文件的路径。
 - `device` 可为 `mobile`、`tablet` 或 `desktop`。它决定导入项目初始预览尺寸，不代表其他尺寸已验证。
 

@@ -108,7 +108,7 @@ function previewUrl() {
 /**
  * 真实酒馆整页预览：在工作台预览区里放一个同源 iframe，直接加载当前正在使用的 SillyTavern 页面本身。
  * iframe 里的顶栏、侧栏、抽屉、弹窗、页面切换都是酒馆原生行为；工作台的 CSS 只注入 iframe 内，
- * 点选、覆盖测量与 JavaScript 预览也都在 iframe 里进行，不修改主页面和它的 #customCSS。
+ * 点选、覆盖测量与 CSS 预览也都在 iframe 里进行，不修改主页面和它的 #customCSS。
  */
 export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onCoverage, onStatus, onReturn, onFrameSwipe, onHighlight } = {}) {
   let container = null;
@@ -118,7 +118,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   let inlineMode = true;
   let ready = false;
   let lostPreview = false;
-  let collapsed = false;
+  let collapsed = true;
+  let dockedSide = '';
   let quickOpen = false;
   let frameTouchStart = null;
   let loadToken = 0;
@@ -133,7 +134,6 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   let cachedTargets = null;
   let cachedTargetIndex = null;
   let stageObserver = null;
-  let scriptRuntime = null;
   let highlightState = null;
   const frameListeners = [];
   const mainListeners = [];
@@ -250,10 +250,12 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
         <button type="button" class="cue-ve-live-quick-toggle" data-live-action="toggle-quick" aria-expanded="false" aria-label="展开预览工具（重新载入预览）">预览工具</button>
       </div>
       <div class="cue-ve-live-dock" data-live="dock" role="region" aria-label="真实酒馆预览控件" hidden>
+        <button type="button" class="cue-ve-live-edge-handle" data-live-action="expand-dock" hidden aria-label="展开真实酒馆预览控件">预览</button>
         <div class="cue-ve-live-dock-top">
+          <span class="cue-ve-live-dock-grip" data-live="dock-handle" aria-hidden="true" title="按住拖动到屏幕左/右边缘，松手折叠成贴边小把手">⋮⋮</span>
           <strong>真实酒馆预览 · 可原生跳转</strong>
           <span data-live="viewport">桌面 1365×900</span>
-          <button type="button" data-live-action="collapse" hidden>收起</button>
+          <button type="button" data-live-action="collapse">展开</button>
         </div>
         <div class="cue-ve-live-dock-body">
           <p class="cue-ve-live-dock-note" data-live="note">预览里可以像平常一样切换酒馆页面。点“点选页面区域”后，再点预览里要编辑的真实元素。</p>
@@ -285,6 +287,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     frame = container.querySelector('iframe');
     frame.addEventListener('load', handleFrameLoad);
     container.addEventListener('click', handleDockClick);
+    container.addEventListener('pointerdown', handleDockPointerDown);
     if (typeof ResizeObserver === 'function') {
       stageObserver?.disconnect();
       stageObserver = new ResizeObserver(() => layout());
@@ -726,11 +729,13 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   function syncDockVisibility() {
     const dock = dockPart('dock');
     if (!dock) return;
-    const show = !inlineMode || picking || !!pickedElement;
-    dock.hidden = !show;
-    dock.classList.toggle('is-collapsed', collapsed && !picking && !pickedElement);
+    // 真实预览底部条始终以紧凑条或展开条显示；拖到左/右边缘后折叠成贴边小把手，点一下再展开。
+    dock.hidden = false;
+    dock.classList.toggle('is-collapsed', collapsed);
+    dock.classList.toggle('is-docked-left', dockedSide === 'left');
+    dock.classList.toggle('is-docked-right', dockedSide === 'right');
     const quick = dockPart('quick');
-    if (quick) quick.hidden = show;
+    if (quick) quick.hidden = true;
     const quickPanel = dockPart('quick-panel');
     if (quickPanel) quickPanel.hidden = !quickOpen;
     const quickToggle = container?.querySelector('[data-live-action="toggle-quick"]');
@@ -742,9 +747,67 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     if (returnButton) returnButton.hidden = inlineMode;
     const collapseButton = dock.querySelector('[data-live-action="collapse"]');
     if (collapseButton) {
-      collapseButton.hidden = inlineMode;
+      collapseButton.hidden = false;
       collapseButton.textContent = collapsed ? '展开' : '收起';
     }
+    const edgeHandle = dock.querySelector('[data-live-action="expand-dock"]');
+    if (edgeHandle) edgeHandle.hidden = !collapsed || !dockedSide;
+  }
+
+  function handleDockPointerDown(event) {
+    const dock = dockPart('dock');
+    if (!dock || dock.hidden || event.button !== 0) return;
+    if (event.target.closest('button, a, input, select, textarea')) return;
+    if (!event.target.closest('.cue-ve-live-dock-top')) return;
+    const stage = container?.parentElement;
+    if (!stage) return;
+    const stageRect = stage.getBoundingClientRect();
+    const dockRect = dock.getBoundingClientRect();
+    const start = { x: event.clientX, y: event.clientY };
+    let dx = 0;
+    let dy = 0;
+    let moved = false;
+    try { dock.setPointerCapture(event.pointerId); } catch { /* 某些浏览器不支持指针捕获。 */ }
+    dock.classList.add('is-dragging');
+    event.preventDefault();
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) return;
+      dx = moveEvent.clientX - start.x;
+      dy = moveEvent.clientY - start.y;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      const minDx = stageRect.left + 4 - dockRect.left;
+      const maxDx = stageRect.right - 4 - dockRect.right;
+      const minDy = stageRect.top + 4 - dockRect.top;
+      const maxDy = stageRect.bottom - 4 - dockRect.bottom;
+      const clampedX = Math.max(minDx, Math.min(maxDx, dx));
+      const clampedY = Math.max(minDy, Math.min(maxDy, dy));
+      dock.style.transform = `translate(${Math.round(clampedX)}px, ${Math.round(clampedY)}px)`;
+    };
+    const finish = (upEvent) => {
+      if (upEvent.pointerId !== event.pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      const finalRect = dock.getBoundingClientRect();
+      dock.classList.remove('is-dragging');
+      dock.style.transform = '';
+      if (moved) {
+        const stageCenter = stageRect.left + stageRect.width / 2;
+        const finalCenter = finalRect.left + finalRect.width / 2;
+        const side = finalCenter < stageCenter ? 'left' : 'right';
+        const nearEdge = side === 'left'
+          ? finalRect.left - stageRect.left < 72
+          : stageRect.right - finalRect.right < 72;
+        if (Math.abs(dx) > 64 || nearEdge) {
+          collapsed = true;
+          dockedSide = side;
+        }
+      }
+      syncDockVisibility();
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   }
 
   function handleFramePointerMove(event) {
@@ -820,6 +883,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function renderSelection(element) {
     pickedElement = element;
+    collapsed = false;
+    dockedSide = '';
     const win = element.ownerDocument.defaultView;
     currentCandidates = candidatesFor(element).slice(0, 12);
     showOutline(element);
@@ -982,6 +1047,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     ready = false;
     lostPreview = false;
     quickOpen = false;
+    collapsed = true;
+    dockedSide = '';
     container?.classList.remove('is-lost');
     showLoading(true, '正在重新载入真实 SillyTavern 页面…');
     let reloaded = false;
@@ -1035,7 +1102,15 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     else if (action === 'refresh') refreshCoverage();
     else if (action === 'reload') { reloadFrame(); syncDockVisibility(); }
     else if (action === 'toggle-quick') { quickOpen = !quickOpen; syncDockVisibility(); }
-    else if (action === 'collapse') { collapsed = !collapsed; syncDockVisibility(); }
+    else if (action === 'collapse') {
+      collapsed = !collapsed;
+      if (!collapsed) dockedSide = '';
+      syncDockVisibility();
+    } else if (action === 'expand-dock') {
+      collapsed = false;
+      dockedSide = '';
+      syncDockVisibility();
+    }
   }
 
   function open({ startPicking = false, mode = 'fullscreen' } = {}) {
@@ -1043,6 +1118,9 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     if (!root) return;
     inlineMode = mode !== 'fullscreen';
     quickOpen = false;
+    // 工作台内嵌预览默认收成紧凑条，避免挡页面；整页专注预览默认展开，保证“返回工作台”可见。
+    collapsed = inlineMode;
+    dockedSide = '';
     root.dataset.focusPreview = inlineMode ? 'false' : 'true';
     const firstOpen = !active;
     if (firstOpen) {
@@ -1066,12 +1144,12 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
 
   function close() {
     if (!active && !container) return;
-    stopScriptPreview();
     clearHighlight();
     active = false;
     picking = false;
     inlineMode = true;
     collapsed = false;
+    dockedSide = '';
     quickOpen = false;
     hovered = null;
     pickedElement = null;
@@ -1098,119 +1176,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     setPicking(false);
   }
 
-  async function runScript(code) {
-    if (!active) open({ mode: 'inline' });
-    if (!ready) throw new Error('真实酒馆预览页面还在加载，等页面显示出来再运行 JavaScript。');
-    stopScriptPreview();
-    const source = String(code || '').trim();
-    if (!source) throw new Error('JavaScript 代码为空。');
-    const doc = previewDocument();
-    const win = previewWindow();
-    if (!doc || !win) throw new Error('真实酒馆预览页面不可用，请点“重新载入预览”。');
-    const runtime = {
-      win,
-      abort: new AbortController(),
-      cleanup: null,
-      styles: new Set(),
-      undo: [],
-      timers: new Set(),
-      intervals: new Set(),
-    };
-    const query = (selector) => {
-      try { return [...doc.querySelectorAll(String(selector || ''))]; }
-      catch (error) { throw new Error(`选择器无效：${error?.message || error}`); }
-    };
-    const api = {
-      addStyle(cssText) {
-        const style = doc.createElement('style');
-        style.dataset.owner = 'cue-collage-styler-js-preview';
-        style.textContent = String(cssText || '');
-        doc.head?.appendChild(style);
-        runtime.styles.add(style);
-        return style;
-      },
-      setStyle(selector, property, value) {
-        for (const element of query(selector)) {
-          const key = String(property || '').trim();
-          if (!key) continue;
-          const oldValue = element.style.getPropertyValue(key);
-          const oldPriority = element.style.getPropertyPriority(key);
-          runtime.undo.push(() => oldValue ? element.style.setProperty(key, oldValue, oldPriority) : element.style.removeProperty(key));
-          element.style.setProperty(key, String(value ?? ''));
-        }
-      },
-      setAttribute(selector, name, value) {
-        const key = String(name || '').trim();
-        if (!key) return;
-        for (const element of query(selector)) {
-          const hadAttribute = element.hasAttribute(key);
-          const oldValue = element.getAttribute(key);
-          runtime.undo.push(() => hadAttribute ? element.setAttribute(key, oldValue) : element.removeAttribute(key));
-          element.setAttribute(key, String(value ?? ''));
-        }
-      },
-      setText(selector, value) {
-        for (const element of query(selector)) {
-          const oldText = element.textContent;
-          runtime.undo.push(() => { element.textContent = oldText; });
-          element.textContent = String(value ?? '');
-        }
-      },
-      toggleClass(selector, className, force) {
-        const token = String(className || '').trim();
-        if (!token || /\s/.test(token)) throw new Error('类名请填写单个 CSS class。');
-        for (const element of query(selector)) {
-          const hadClass = element.classList.contains(token);
-          runtime.undo.push(() => element.classList.toggle(token, hadClass));
-          element.classList.toggle(token, typeof force === 'boolean' ? force : !hadClass);
-        }
-      },
-      on(selector, eventName, handler, options = {}) {
-        if (typeof handler !== 'function') throw new Error('事件回调必须是函数。');
-        const type = String(eventName || '').trim();
-        if (!type) throw new Error('事件名称不能为空。');
-        for (const element of query(selector)) {
-          element.addEventListener(type, handler, { ...options, signal: runtime.abort.signal });
-        }
-      },
-      setTimeout(callback, delay = 0) {
-        const id = win.setTimeout(() => { runtime.timers.delete(id); callback(api); }, Math.max(0, Number(delay) || 0));
-        runtime.timers.add(id);
-        return id;
-      },
-      setInterval(callback, delay = 1000) {
-        const id = win.setInterval(() => callback(api), Math.max(16, Number(delay) || 1000));
-        runtime.intervals.add(id);
-        return id;
-      },
-      matches(selector) { return query(selector).length; },
-    };
-    scriptRuntime = runtime;
-    try {
-      const execute = new win.Function('api', `"use strict"; return (async () => {\n${source}\n})();`);
-      const cleanup = await execute(api);
-      if (typeof cleanup === 'function') runtime.cleanup = cleanup;
-      return { matches: api.matches, cleanupRegistered: !!runtime.cleanup };
-    } catch (error) {
-      stopScriptPreview();
-      throw error;
-    }
-  }
-
-  function stopScriptPreview() {
-    const runtime = scriptRuntime;
-    if (!runtime) return;
-    scriptRuntime = null;
-    runtime.abort.abort();
-    for (const id of runtime.timers) runtime.win.clearTimeout(id);
-    for (const id of runtime.intervals) runtime.win.clearInterval(id);
-    try { runtime.cleanup?.(); } catch { /* 忽略用户清理回调错误，继续恢复工作台登记过的变化。 */ }
-    for (const undo of runtime.undo.reverse()) {
-      try { undo(); } catch { /* 页面节点可能已经被酒馆重新渲染。 */ }
-    }
-    for (const style of runtime.styles) style.remove();
-  }
-
+  // 用户侧自定义只有 CSS；预览只负责注入 CSS，不再提供用户 JavaScript 执行引擎。
   function hostVersion() {
     const read = (doc) => doc?.querySelector('#version_display, #version_display_welcome')?.textContent?.trim() || '';
     return read(previewDocument()) || read(document);
@@ -1236,8 +1202,6 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     refreshLayout,
     measureCoverage,
     isTargetVisible,
-    runScript,
-    stopScriptPreview,
     endPicking,
     reload: reloadFrame,
     hostVersion,
@@ -1250,7 +1214,6 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     getWindow: () => (ready ? previewWindow() : null),
     getViewport: logicalViewport,
     get ready() { return ready; },
-    get scriptActive() { return !!scriptRuntime; },
     get active() { return active; },
     get mode() { return inlineMode ? 'inline' : 'fullscreen'; },
   };

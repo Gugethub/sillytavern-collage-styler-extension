@@ -9,12 +9,12 @@ const preview = read('site-preview.js');
 const styles = read('style.css');
 const manifest = JSON.parse(read('manifest.json'));
 
-test('version is 0.4.0-local.18', () => {
-  assert.equal(manifest.version, '0.4.0-local.18');
+test('version is 0.4.0-local.19', () => {
+  assert.equal(manifest.version, '0.4.0-local.19');
 });
 
 test('main editor is code-first and contains no fabricated iframe preview flow', () => {
-  assert.match(editor, /data-ve-tab="code">CSS \/ JS 代码/);
+  assert.match(editor, /data-ve-tab="code">CSS 代码/);
   assert.match(editor, /id="cue-ve-code-editor"/);
   assert.doesNotMatch(editor, /samplePreviewDocument/);
   assert.doesNotMatch(editor, /data-ve="script-frame"/);
@@ -31,13 +31,13 @@ test('preview loads the real same-origin SillyTavern page itself instead of a fa
   assert.doesNotMatch(preview, /<iframe[^>]*src="(?!about:blank)/);
 });
 
-test('preview CSS, picking, coverage and JS run inside the iframe document, not the host page', () => {
+test('preview CSS, picking and coverage run inside the iframe document, and no user JS engine remains', () => {
   assert.match(preview, /previewStyle = doc\.getElementById\(PREVIEW_STYLE_ID\) \|\| doc\.createElement\('style'\);/);
   assert.match(preview, /previewStyle\.dataset\.owner = 'cue-collage-styler-preview';/);
   assert.match(preview, /doc\.head\.appendChild\(previewStyle\);/);
   assert.match(preview, /listenFrame\(doc, 'click', handleFramePickClick, true\)/);
   assert.match(preview, /visible = \[\.\.\.doc\.querySelectorAll\(target\.selector\)\]\.some\(\(element\) => isVisibleInViewport\(element, win\)\)/);
-  assert.match(preview, /const execute = new win\.Function\('api'/);
+  assert.doesNotMatch(preview, /new win\.Function|runScript|stopScriptPreview/);
   assert.match(preview, /const result = \{ matched, total: verifiedTargets\.length, sourceIndexed: allTargets\.length - verifiedTargets\.length, coverage: new Map\(coverage\), ready \};/);
   assert.doesNotMatch(preview, /document\.head\?\.appendChild\(previewStyle\)/);
 });
@@ -75,12 +75,14 @@ test('CSS preview reads pending drafts without committing them', () => {
   assert.match(editor, /function acceptCodeDraft\(\)[\s\S]*?save\(\)/);
 });
 
-test('AI uses workbench code and live-host context, and JS runs only after confirmation', () => {
+test('AI uses workbench CSS and live-host context, and only generates CSS', () => {
   assert.match(editor, /sillyTavernVersion: hostVersion\(\)/);
-  assert.match(editor, /editableCss: codeValue\('customCss'\), editableJs: codeValue\('customJs'\)/);
+  assert.match(editor, /editableCss: codeValue\('customCss'\)/);
+  assert.doesNotMatch(editor, /editableJs/);
   assert.match(editor, /selector: componentSelector\(component\)/);
   assert.match(editor, /不会读取或发送酒馆聊天消息正文/);
-  assert.match(editor, /window\.confirm\('这段 JavaScript 将在预览区里那份真实 SillyTavern 页面中运行/);
+  assert.match(editor, /你的所有代码都只能是 CSS，不要生成 JavaScript/);
+  assert.doesNotMatch(editor, /这段 JavaScript 将在预览区里那份真实 SillyTavern 页面中运行/);
 });
 
 test('global CSS remains a local-file flow and preview is cleaned up on close', () => {
@@ -106,7 +108,7 @@ test('mobile opens on the wish chat page and keeps responsive editor layouts', (
 test('wish chat is the default main entry while the code editor stays available', () => {
   assert.match(editor, /let activeTab = 'assistant';/);
   assert.match(editor, /data-ve-tab="assistant" class="cue-ve-tab-wish">AI 许愿<\/button>/);
-  assert.match(editor, /<button type="button" role="tab" data-ve-tab="code">CSS \/ JS 代码<\/button>/);
+  assert.match(editor, /<button type="button" role="tab" data-ve-tab="code">CSS 代码<\/button>/);
   assert.match(editor, /function renderAssistant\(\) \{[\s\S]*?对 AI 许愿 · 说出想法就能改/);
   assert.match(editor, /第一次用：先填你的 AI 服务/);
   assert.match(editor, /AI 服务已配置（点这里可修改）/);

@@ -210,11 +210,12 @@ test('editor replaces the fake inline target popover with a real explanation mod
   assert.match(editor, /function copyFromButton\(button\)/);
   assert.match(editor, /copyTextToClipboard\(text, \{ document, navigator: window\.navigator \}\)/);
   assert.match(editor, /button\.classList\.toggle\('is-copied', ok\)/);
-  assert.match(editor, /data-ve-copy-target="#cue-ve-code-editor">复制当前 \$\{languageLabel\} 代码/);
+  assert.match(editor, /data-ve-copy-target="#cue-ve-code-editor">复制当前 CSS 代码/);
   assert.match(editor, /data-ve-copy="\$\{escapeHTML\(css\)\}">复制 :root 代码/);
   assert.match(editor, /data-ve-copy="\$\{escapeHTML\(recipeCssText\(selector, recipe\)\)\}"/);
   assert.match(editor, /data-ve-action="import-css">从本地导入 CSS/);
-  assert.match(editor, /data-ve-action="import-js">从本地导入 JS/);
+  assert.doesNotMatch(editor, /data-ve-action="import-js"/);
+  assert.doesNotMatch(editor, /从本地导入 JS/);
   assert.match(editor, /action === 'import-css'\) \{ root\.querySelector\('\[data-ve="import-css-file"\]'\)\.click\(\)/);
   for (const cls of ['.cue-ve-modal-layer {', '.cue-ve-modal {', '.cue-ve-modal-head {', '.cue-ve-modal-body {', '.cue-ve-code-block {', '.cue-ve-term {', '.cue-ve-guide-nav {', '.cue-ve-cheat-sheet {', '.cue-ve-info-plain {', '.cue-ve-target-info-button {', '.cue-ve-recipe-card {', '.cue-ve-theme-var-row {', '.cue-ve-recent-pick {', '.cue-ve-chip {', 'is-copied']) {
     assert.ok(styles.includes(cls), `style.css should define ${cls}`);
@@ -249,7 +250,9 @@ test('preview quick bar collapses, sends picked selectors to code and reports li
 test('recipe card and :root variables are wired into project state, generated CSS and import/export', () => {
   assert.match(editor, /recipe: normalizeRecipe\(item\.recipe\)/);
   assert.match(editor, /project\.themeVars = normalizeThemeVars\(project\.themeVars\)/);
-  assert.match(editor, /\.\.\.recipeDeclarations\(component\.recipe\)\.map\(\(item\) => \(\{ property: item\.property, value: item\.value, important: false, source: 'recipe' \}\)\)/);
+  assert.match(editor, /const recipeItems = recipeDeclarations\(component\.recipe\);/);
+  assert.match(editor, /\.\.\.recipeItems\.map\(\(item\) => \(\{ property: item\.property, value: item\.value, important: hostProtected\.has\(item\.property\), source: 'recipe' \}\)\)/);
+  assert.match(editor, /const hostProtected = new Set\(\['background-color', 'backdrop-filter', '-webkit-backdrop-filter', 'text-shadow', 'border', 'border-color'\]\);/);
   assert.match(editor, /const css = \[themeVarsCss\(current\.themeVars\), rules\.join\('\\n\\n'\)\]\.filter\(Boolean\)\.join\('\\n\\n'\);/);
   assert.match(editor, /function renderRecipeCard\(component\)/);
   assert.match(editor, /function renderThemeVarsCard\(\)/);
@@ -277,7 +280,7 @@ test('AI wish chat teaches beginners with steps and reference selectors, and ans
   assert.match(editor, /class="cue-ve-ref-info" data-ve-action="open-target-info"/);
   assert.match(editor, /class="cue-ve-local-teach-hint"/);
   assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="ai"/);
-  assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不懂类名从这里开始）<\/button>/);
+  assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不用 AI 也能看）<\/button>/);
   assert.match(editor, /const linkedReferences = \(draft\.references \|\| \[\]\)\.map\(\(ref\) => \{/);
   assert.match(editor, /const target = findTargetBySelectorOrLabel\(ref\.selector\);/);
   assert.match(editor, /chatTurns\.push\(\{ role: 'assistant', text: draft\.reply, steps: draft\.steps \|\| \[\], references: linkedReferences, template: draft\.template \|\| ''/);
@@ -304,12 +307,13 @@ test('validateCodeDraft and parseCodeDraft keep beginner steps and reference sel
   assert.equal(capped.references.length, 12);
   assert.throws(() => validateCodeDraft({ reply: 'r', unknown: 1 }), /暂不支持的字段/);
   const parsed = parseCodeDraft('```json\n' + JSON.stringify({ reply: '教你怎么改', js: "api.setStyle('.mes', { opacity: '0.9' });", steps: ['一步'], references: [{ label: '消息', selector: '.mes', why: '整条消息' }] }) + '\n```');
-  assert.equal(parsed.hasJs, true);
+  assert.equal('hasJs' in parsed, false);
+  assert.equal('js' in parsed, false);
   assert.equal(parsed.steps[0], '一步');
   assert.equal(parsed.references[0].selector, '.mes');
   assert.throws(() => parseCodeDraft('随便说点什么没有 JSON'), /没有可解析的 JSON/);
   const teachOnly = validateCodeDraft({ reply: '怎么美化：先选区域再改材质', steps: ['找类名', '写规则'], references: [] });
   assert.equal(teachOnly.hasCss, false);
-  assert.equal(teachOnly.hasJs, false);
+  assert.equal('hasJs' in teachOnly, false);
   assert.equal(teachOnly.steps.length, 2);
 });

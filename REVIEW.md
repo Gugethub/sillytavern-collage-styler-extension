@@ -1,102 +1,114 @@
-# 整站美化工作台版本说明 · 0.4.0-local.18
+# 整站美化工作台版本说明 · 0.4.0-local.19
 
 ## 结论
 
-这一版只做两件事：**点选区域 / 项目卡片时在真实预览里明显高亮**，以及**把选择器变成可点击复制的浅色“类名”条，并让每个类名的说明只讲它自己**。在隔离官方 SillyTavern 1.20.1 宿主上回归 **257 项全部通过**（0 失败、0 页面报错、0 `undefined`），截图 40 张（新增 9 张）。提交前最终复核又修正了分类、范围说明、`:root`、`opacity` 与未登记前缀推测标记的若干错误，并补了 2 项回归测试（现共 60 项）；修正后重新跑了全部测试和同一套 257 项官方宿主回归。
+这一版集中处理左栏可用性与真实生效问题：清理工作台面向用户的 JavaScript 入口，只保留 CSS；所有展示类名 / 选择器的框改成白底深字、可换行、点一下复制、旁边可发到代码区；模板库首位新增“整套示例：墨金玻璃酒馆（整站）”；毛玻璃、哑光磨砂、拉丝金属、纸张、霓虹灯牌、皮革 6 种材质逐个在官方 SillyTavern 1.20.1 真实页面的 `.mes_text` 上验证生效；真实预览底部条可以拖动并吸附到屏幕左 / 右边缘折叠成小把手。隔离官方宿主回归 **307 项全部通过**（0 失败、0 页面报错），`node --test` **67 项全部通过**，CSS 工具测试 8 项全部通过。右侧“配方与属性”本轮没有调整结构，只修了生成 CSS 的生效问题；看到的问题列在下面。
 
-1. 选区域列表整行、以及“项目已添加内容”卡片，现在点一下就会滚动到真实预览里的匹配元素，用橙色 4px 描边 + 半透明覆盖层框出当前项，其他匹配项用金色 2px 框出；当前项带 `1/2 · 名称` 编号标签，顶部状态条显示“共 2 处，已高亮全部（当前第 1 处）”，可点“下一处”循环，也可“取消高亮”。
-2. 当前预览里没有匹配时不再毫无反应：状态条会显示“当前预览里没找到它，可能要先打开某个面板，或这个类名在当前酒馆版本里没有出现。”；匹配到了但都被隐藏时会说明“匹配到 N 处，但它们现在都被隐藏或还没显示；先打开对应面板再点一次。”
-3. 选区域列表每行都能一眼对应“文字 ↔ 预览位置”：白话名、所在位置（“在哪：03 聊天消息的整体外观”）、状态、选择器类名条，点行即高亮；平板会自动收起编辑抽屉，手机自动切到预览页，让被框出来的区域直接露出来。
-4. 选择器条改成插件自己的浅色高对比“类名”条：等宽、可换行、完整显示不截断；点一下复制选择器原文（如 `#chat .mes .mes_text`）并显示“已复制”，状态栏同步提示“已复制选择器原文”；旁边保留“发到代码区”追加空规则。目录行和“项目已添加内容”卡片都支持。
-5. 每个类名的“说明”不再跳总说明，而是只讲它自己：它是什么、英文逐词白话、推测用途、3～5 个可复制美化效果、层级与优先级、建议写在哪一层、怎么用步骤、用了之后出 bug 怎么调（字看不清 / 被盖住 / 手机溢出 / 按钮点不到 / 影响别处 / 夜间日间失效 / 改了没反应 / 图片不显示），弹窗里还有“在预览里高亮这块”按钮。
-6. 总说明里的错误已修正：`.mes_text` 的说明强调它主要影响正文文字，消息外层或内容区的底色可试父级 `.mes` 或 `.mes_block`，头像和按钮要分别检查 `.mesAvatarWrapper` / `.avatar` 与 `.mes_buttons`；没有手写卡片的类名也会按类别生成对应的效果与代码，不再所有类名共用一段模板话。最终复核把范围说明改得更谨慎：当选择器本身就是 `.mes` 或 `.mes_block` 时不再叫用户“写到父级”，文字盒的背景、圆角和投影也可能直接画在文字盒上。
-7. 官方源码候选的白话翻译修正了前后缀和分词：`.no-blur` → “去掉模糊 / 不模糊（`no = 不加/没有，blur = 模糊`）”，并处理 `no- / un- / is- / has- / with- / without-`、连字符分词、驼峰分词；只有明确登记的 `PREFIX_COMBOS`（如 `.no-blur`、`.is-hidden`、`.without-icon`）算确定翻译，未登记但词根能猜出的自动拼接与含未知词的选择器都标“推测”，并附来源文件和页面位置，不再出现“不认识：no”这类残缺翻译。
+改动前的完整备份保存在 `sillytavern-collage-styler-backups/pre-local19-20261227-2210.tar.gz`，SHA-256：`6ca93a8a7928e1ebfa65bf8995dbac3391f33b10b646972ff12ddfc52327491b`；改动前远端提交为 `3cf6f802a2f9e2f5fa76c84e8a444922e382c5a1`。
 
-AI 许愿仍是默认主入口，同源真实整页预览、本地 CSS / JS 文件流程、手写代码、不写入或修改 `#customCSS` 等约束全部保留并继续通过回归。
+## 本轮主要改动
 
-改动前的完整备份保存在 `sillytavern-collage-styler-backups/pre-preview-highlight-20261227-2018.tar.gz`，SHA-256：`884eb3103b60bad42e57eb76d8ca4659f281c6c8efc0e2609509d0344a562f26`。
+1. **工作台面向用户只保留 CSS。** 删除了代码页“JavaScript 交互”页签、运行 / 停止、导入 / 导出等用户侧入口，标签改名为“CSS 代码”，预览里已无入口的旧用户 JavaScript 执行引擎也一并移除；AI 许愿的系统提示词只输出 CSS，不再生成 JavaScript 草稿；本地教学助手、教程、模板、说明、README 和 Agent Skill 全部改为只交付 CSS；旧项目 / 旧作品包若带 `customJs`，导入时静默忽略，不报错也不执行。插件自身运行所需的内部脚本没有动。酒馆设置面板里的“高级内容：自定义侧栏脚本”是插件侧栏自身的另一个功能，本轮保留。
+2. **导入落到工作台 CSS 代码区。** 代码页、模板库、设置面板的“从本地导入 CSS”统一读入当前作品的 `customCss`，立刻在真实预览里生效，能保存、能导出、能进作品包；不会自动写入或修改酒馆的 `#customCSS`。
+3. **类名 / 选择器框白底深字、可点击复制。** 官方源码目录行、已整理目录行、“项目已添加内容”卡片、说明弹窗、点选面板里的选择器统一使用插件自己的高对比“类名”框：白底、深色等宽文字、完整换行，不再被酒馆深色主题的全局 `code` 样式染成黑底黑字。点一下复制选择器原文并显示“已复制”，旁边“发到代码区”在现有 CSS 末尾追加空规则，不覆盖已有代码。
+4. **手机 390 卡片可读。** “项目已添加内容”卡片标题、在哪、状态和类名条完整显示，关键信息不截断；卡片副标题仍是人话“影响范围｜改的是｜优先级”。手机 390 宽度下官方宿主截图复核通过。
+5. **整套示例。** 模板库首位新增“整套示例：墨金玻璃酒馆（整站）”，是一套完整可用的整站 CSS：`:root` 变量、`body` 背景、`#top-bar` 拉丝金属顶栏、`#chat` 皮革背景、`#chat .mes` 消息外壳、`#chat .mes_text` 毛玻璃角色气泡、用户纸张气泡、`.avatar img` 圆形金边头像、`#send_form` 哑光输入栏、`#send_textarea` 输入框、`#send_form #send_but` 霓虹发送按钮、滚动条和换图注释。每段有逐行白话注释和“换图改这一行”；“一键追加到代码区并预览”只接在现有 CSS 末尾，不覆盖已有代码，能复制、保存和导出。模板库共 15 套。
+6. **6 种材质真实生效。** 修复了配方生成 CSS 的 `!important` 优先级与酒馆 `body.no-blur` 保护规则，并在真实 `.mes_text` 上逐个验证、截图，数值见下表。生成配方时对 `background-color`、`backdrop-filter`、`-webkit-backdrop-filter`、`text-shadow`、`border`、`border-color` 标记重要声明；当顶栏 / 输入栏底色或不带 `#` 的模糊属性可能被酒馆 `body.no-blur` 压掉时，自动追加 `body.no-blur … { … !important; }` 保护规则。教学和整套示例里的毛玻璃写法也统一补了 `!important` 与更明确的选择器。
+7. **真实预览底部条可拖到边缘折叠。** `site-preview.js` 的底部条新增拖动手柄、`setPointerCapture` 跟手位移、松手吸附：横向拖动超过 64px 或靠近左 / 右边缘时折叠为贴边竖排“预览”把手，点把手重新展开；桌面和手机都能用。拖动只在条顶部，不与“点选页面区域”“重新载入预览”抢点击；整页专注预览默认展开并显示“返回工作台”，回到工作台内嵌预览默认紧凑；重新载入预览后自动收起并清除贴边位置。
+8. **小抄与教程同步。** 教程的图源章、效果章、材质写法、模板库说明和 AI 教学提示词都改成纯 CSS，并补充完整可复制代码、逐行白话、换图位置与去哪里看效果；旧文案里代码页 / 脚本页签的旧称已清理。
 
-## 逐项实现
+## 6 种材质在官方 SillyTavern 1.20.1 真实 `.mes_text` 上的实测值
 
-1. **点卡片 → 真实预览明显高亮（新增）。** `site-preview.js` 新增高亮层 `#cue-ve-live-highlight-layer`：查询匹配元素时先清理伪元素、滚动条和动态伪类；有可见匹配时滚动到当前项、为每个可见匹配画固定定位的框，当前项橙色 `#ff7a00` 4px 边框 + `rgba(255,122,0,0.22)` 覆盖层 + 编号标签，其他项金色 `#ffc247` 2px 边框；窗口变化或滚动后自动重画。新增 `highlightSelector`、`highlightNext`、`clearHighlight`、`getHighlightState` 和 `onHighlight` 回调，返回 `{ active, total, shown, index, selector, usedSelector, label, message }`。预览未加载完、没有匹配、匹配全隐藏三种情况都有明确文案，不会假装成功。
-2. **“文字 ↔ 预览位置”一眼对应（新增）。** 目录行改为整行可点（`data-ve-action="add-target"`），主区依次显示白话名、状态（如“已在项目中 · 点一下选中并高亮”）、所在位置（“在哪：…”）；右侧是浅色选择器类名条和“说明”按钮。点行后调用 `focusPreviewForSelection()`：桌面不动布局，平板自动收起编辑抽屉并同步 DOM，手机自动切到预览画布，再高亮匹配元素；顶部出现高亮状态条，包含当前文案、“下一处”（多处时才显示）和“取消高亮”。项目卡片同样整卡可点，点击后选中并高亮。
-3. **选择器变成可点击复制的“类名”条（已改）。** 目录行和项目卡片都使用 `.cue-ve-selector-chip`：浅色背景、深色等宽文字、高对比边框，完整显示选择器原文不截断、可换行；整条按钮带 `data-ve-action="copy-selector"` 与 `data-ve-selector`，点一下把选择器原文写入剪贴板（不带注释），按钮内显示“已复制”并在约 1.6 秒后恢复，状态栏提示“已复制选择器原文：…”。旁边保留“发到代码区”，在现有 CSS 后追加空规则。说明弹窗里的“复制选择器”按钮也继续逐字复制。
-4. **每个类名的说明只讲它自己（已改）。** `beauty-guide.js` 新增 `selectorHierarchy`、`selectorWriteWhere`（4 项：代码区、配方、自定义 CSS、临时预览）、`selectorBugFixes`（8 项：字看不清、被别的层盖住、手机溢出、按钮点不到、影响别处、夜间 / 日间失效、改了没反应、图片不显示），`describeTarget` 返回 `wordBreakdown` / `guessedUse` / `hierarchy` / `writeWhere` / `bugFixes`。弹窗新增“逐词拆开看”“层级与优先级”“写在哪里合适”“用了之后出 bug 怎么调”“在预览里高亮这块”；原有的“能改成什么样”“图怎么换”“常见翻车”“术语大白话”和所有复制按钮保留。弹窗内容按选择器类别生成，不再千篇一律。
-5. **总说明与范围说明修正（已改）。** `newbie-cards.js` 新增 `SCOPE_NOTES` 与 `categoryForSelector`，`buildCard` 返回 `scopeNote`；`.mes_text` 卡片明确只改正文文字，整条气泡底色 / 圆角 / 投影写父级 `.mes` 或 `.mes_block`，头像写 `.mesAvatarWrapper` / `.avatar`，按钮写 `.mes_buttons`。`genericCardForTarget` 按选择器类别（气泡、头像、按钮、输入、面板、滚动条等）生成不同的效果与声明，避免所有类名共用同一段话。
-6. **官方候选逐词白话与“推测”标记（已改）。** `target-translate.js` 增加前缀 / 词根组合与 `wordBreakdown`：`.no-blur` 翻成“去掉模糊”，逐词写清 `no = 不加/没有，blur = 模糊`；处理 `no- / un- / is- / has- / with- / without-` 前后缀、连字符分词和驼峰分词。`translateOfficialTarget` 返回 `wordBreakdown`、`guessedUse`（“推测用途：…”）和 `guess`；`target-index.js` 保留这些字段。没把握的仍标“推测”，并给来源文件与页面位置；实测 `.no-blur` 说明里没有 `undefined`、没有“不认识：no”。
-7. **移动端与平板（已改）。** 手机点区域行后自动切到真实预览并显示高亮状态条，说明弹窗仍是全屏可滚动；平板点行后自动关闭编辑抽屉露出预览；桌面保持三栏。
-8. **版本与文档（已改）。** `manifest.json` 升到 `0.4.0-local.18`；`README.md` 更新本版两条主要变化；本文件更新为 local.18。新增 / 更新的测试在 `tools/visual-editor-newbie-cards.test.mjs`（新增 4 项，共 14 项）与 `tools/visual-editor-code-first.test.mjs`（版本断言 `.18`）。
-9. **提交前最终复核修正（已改并补测试）。**
-   - `newbie-cards.js`：`categoryForSelector` 改为按组合选择器最后被选中的元素分类，不再把祖先 `#chat` 当背景；`#chat .mes_text` 归为正文气泡，`#Backgrounds`、`#chat` 归为面板，`#bg1` 仍为背景；大小写匹配分支改为真正能命中的小写写法。`SCOPE_NOTES` 不再一概要求写到父级，并说明文字属性可能被后代覆盖、背景圆角投影只画在匹配元素盒子上。
-   - `beauty-guide.js`：`:root` 文案改为“常用来定义变量，但不只允许变量；`color` 可能被后代继承，`background` 也可能影响根画布；权重只是估算”；`opacity: 0.65` 改为“整个元素及其子内容一起变淡，不只背景图”；排错里的“影响别处”示例只对单一 class 给父级占位模板，带 `#编号`、全局层或多段的选择器不再机械套 `#chat`；“改了没反应”先检查属性、状态和适用性，再判断是否被覆盖；优先级总述补充来源与 `!important`。
-   - `target-translate.js`：前缀拼接只有命中 `PREFIX_COMBOS` 才标确定，自动推导的组合在逐词解释和整体翻译里都标推测；`.no-blur`、`.is-hidden`、`.without-icon` 的确定翻译测试保持通过。
+测试时临时清空手写 CSS（避免已有 `!important` 规则覆盖材质），逐个选中材质后读取 computed style，测完恢复原手写 CSS 与配方。完整数据在 `official-host-review-artifacts-0.4.0-local.19/material-presets-verified.json`。
 
-## 改动文件（相对 local.17）
+| 材质 | background-color | backdrop-filter | 边框 / 阴影（摘要） | 截图 |
+| --- | --- | --- | --- | --- |
+| 毛玻璃 glass | `rgba(143, 183, 232, 0.157)` | `blur(12px) saturate(1.25)` | 边框 `rgba(255,255,255,0.37)`；外阴影 `0 8px 28px` + 内高光 | `41-material-glass.png` |
+| 哑光磨砂 matte | `rgb(44, 52, 66)` | `none` | 边框 `rgba(255,255,255,0.08)`；外阴影 `0 6px 18px` + 内高光 | `41-material-matte.png` |
+| 拉丝金属 metal | `rgb(138, 147, 160)` | `none` | 两层 `linear-gradient` 拉丝纹；边框 `rgba(255,255,255,0.34)`；多层内阴影 | `41-material-metal.png` |
+| 纸张 paper | `rgb(241, 231, 211)` | `none` | `data:image/svg+xml` 纸纹 + 渐变；内阴影 | `41-material-paper.png` |
+| 霓虹灯牌 neon | `rgba(7, 11, 20, 0.92)` | `none` | `radial-gradient` 底纹；青色边框 `rgb(94, 231, 255)`；外发光 `0 0 20px` + 内发光 | `41-material-neon.png` |
+| 皮革 leather | `rgb(91, 58, 42)` | `none` | 两层 `radial-gradient` + SVG 皮纹；多层内阴影 | `41-material-leather.png` |
 
-- `site-preview.js`：高亮层、`highlightSelector` / `highlightNext` / `clearHighlight` / `getHighlightState` / `onHighlight`、无匹配与全隐藏提示。
-- `target-translate.js`：前缀 / 词根组合、`PREFIX_LITERAL`、`wordBreakdown`、`guessedUse`。
-- `target-index.js`：官方候选保留 `wordBreakdown` / `guessedUse`。
-- `newbie-cards.js`：`SCOPE_NOTES`、`categoryForSelector`、`.mes_text` 范围说明、按类别生成通用卡片。
-- `beauty-guide.js`：`selectorHierarchy`、`selectorWriteWhere`、`selectorBugFixes`、`describeTarget` 新字段。
-- `visual-editor.js`：高亮状态条、`highlightInPreview` / `highlightComponent` / `highlightTarget`、`copySelectorFromButton`、`selectorLineHTML`、整行 / 整卡点击、说明弹窗新板块、“在预览里高亮这块”、平板 / 手机自动露出预览。
-- `style.css`：浅色选择器类名条、已复制状态、高亮状态条、逐词列表、层级 / 写在哪 / 调 bug 板块、移动端样式。
-- `tools/visual-editor-newbie-cards.test.mjs`：新增 4 项（高亮 API、前缀逐词翻译、范围说明、说明新字段）。
-- `tools/visual-editor-code-first.test.mjs`：版本断言改为 `.18`。
-- `manifest.json`：版本升到 `0.4.0-local.18`。
-- `README.md`、`REVIEW.md`：更新为 local.18 的说明、测试结果与截图。
+毛玻璃在酒馆默认 `body.no-blur` 下仍保留 `blur(12px)`；顶栏、输入栏的底色保护也由同一条 `html body.no-blur … !important` 规则压过酒馆默认底色。
+
+## 右侧“配方与属性”本轮发现的问题（未改结构，供下一轮）
+
+- 材质、纹理、裁剪、质感、边距、位置堆在一张很长的卡片里，新手不容易看出当前哪几项已生效。
+- 材质没有独立的小预览或示例图，只能选中后在预览里看。
+- “主色 / 强调色”只接受 hex 或 `var(...)`，其他写法会回退到默认色，界面没有明确提示。
+- 材质生成的 `background-image` 可能与已有 `background` 简写冲突。
+- 有纹理时 `background-repeat: repeat` 会作用到所有背景层（包括材质渐变），可能让渐变也平铺。
+- `background-size` 多层拼接可能错位。
+- `recipeDeclarations` 用 Map 去重会覆盖同名属性（如 `border`、`border-radius`、`box-shadow`），后写的一项可能吃掉前一项。
+- 旋转、缩放、位移可能把元素推出屏幕，没有边界提示。
+- 没有单个材质的“重置 / 撤销”，只能整体恢复默认配方。
+- 配方页和代码页的“生成的 CSS”内容重复，且对新手偏技术。
+- `recipeCssText` 为空时仍会输出一段注释，容易让人以为生成了东西。
+- 配方里的阴影与材质自带的 `box-shadow` 冲突时，材质阴影会被跳过，界面没有说明。
+
+## 改动文件（相对 local.18）
+
+- `manifest.json`：版本升到 `0.4.0-local.19`。
+- `visual-editor.js`：移除用户侧 JavaScript 页签、运行 / 停止、导入 / 导出与 AI JS 草稿；`validateCodeDraft` 只校验 CSS 并忽略旧 `js`；`ensureProject` / `importProject` 删除旧 `customJs`；`importCodeFile` 只把 CSS 落入 `customCss`；左栏 4 个入口（教程、模板库、整套示例、原 apply-template）；右栏标签“CSS 代码”；`generateCss` 配方重要声明与 `noBlurGuards`。
+- `site-preview.js`：底部条拖动手柄、跟手位移、左右贴边折叠、把手展开、重载后收起；`open()` 内嵌默认紧凑、整页专注默认展开；旧 quick 块不再显示；移除已无入口的旧用户 JavaScript 执行引擎（`runScript` / `stopScriptPreview` / `scriptRuntime`）。
+- `beauty-guide.js`：纯 CSS 文案；`recipeCssText` 追加 `html body.no-blur` 保护规则；教学示例毛玻璃改 `#chat .mes_text` + `!important`。
+- `newbie-templates.js`：15 套模板，新增 `full-site-demo` 整套示例、`#top-bar` / `#send_form` 的 `no-blur` 底色保护、`#send_form #send_but` 发送按钮选择器、毛玻璃与设置面板模板补 `!important`。
+- `style.css`：白底深字可换行选择器框、卡片换行、底部条拖拽 / 折叠 / 贴边把手 / 移动端样式。
+- `index.js`、`wish-chat.js`、`newbie-cards.js`：同步纯 CSS 文案。
+- `agent-skill/sillytavern-visual-styling/`：`SKILL.md`、`project-format.md`、`make_project.py` 改为只生成 CSS，移除 `--js` 与 `customJs`。
+- `tools/local19-polish.test.mjs`：新增 7 项本轮测试。
+- `tools/visual-editor-tutorial-recipe.test.mjs`：更新 `generateCss` 配方断言。
+- `README.md`、`REVIEW.md`：更新为 local.19 说明。
 
 ## 测试命令与结果
 
 | 命令 | 结果 |
 | --- | --- |
-| `node --check`（全部 JS 文件） | 通过 |
-| `node --test tools/*.test.mjs` | **60 项通过**，0 失败（local.17 为 54 项，本轮新增 4 项，最终复核再新增 2 项；`visual-editor-newbie-cards.test.mjs` 共 16 项） |
+| `node --check`（全部改动 JS 文件） | 通过 |
+| `node --test tools/*.test.mjs` | **67 项通过**，0 失败 |
 | `node tools/css-tools.test.mjs` | 8 项通过，0 失败 |
-| `python3 run_official_host_review.py`（隔离官方 SillyTavern 1.20.1 / 591f1eb，127.0.0.1:8769） | **257 项通过**，0 失败，`pageerror` / console error 为 0，模拟 AI 端点收到 2 次请求 |
+| `python3 run_official_host_review.py`（隔离官方 SillyTavern 1.20.1 / 591f1eb，127.0.0.1:8769） | **307 项通过**，0 失败，`pageerror` / console error 为 0，manifest 读回 `0.4.0-local.19` |
 
 ## 官方 SillyTavern 宿主验证
 
-候选 `0.4.0-local.18` 已在隔离官方 SillyTavern `1.20.1 release / 591f1eb` 实际装载。机器报告与可重跑脚本分别在 [official-host-regression.json](../official-host-review-artifacts-0.4.0-local.18/official-host-regression.json) 与 [run_official_host_review.py](../official-host-review-artifacts-0.4.0-local.18/run_official_host_review.py)。
+候选 `0.4.0-local.19` 已在隔离官方 SillyTavern `1.20.1 release / 591f1eb` 实际装载。机器报告、材质实测 JSON 与可重跑脚本在 `official-host-review-artifacts-0.4.0-local.19/` 下。
 
-本轮新增 / 更新的实测结果：
+本轮重点实测：
 
-- **点区域行高亮：** 搜“消息正文”点整行后，高亮状态条为 `active`，文案含“共 2 处”“当前第 1 处”；预览 iframe 内高亮层至少 2 个框，当前项边框为 `rgb(255, 122, 0)`，编号标签为 `1/2`。
-- **下一处循环：** 点“下一处”后状态条变成“当前第 2 处”，当前项标签变为 `2/2`；点“取消高亮”后高亮层被清理。
-- **未找到提示：** 搜 `accountsDisabledHint` 点行后状态条为 `missing`，文案含“当前预览里没找到它”“可能要先打开某个面板”，预览里没有残留高亮框。
-- **选择器类名条复制：** 目录行的类名条文本与 `data-ve-selector` 逐字等于 `#chat .mes .mes_text`；点击后剪贴板逐字等于选择器原文，类名条显示“已复制”，状态栏提示“已复制选择器原文”。
-- **项目卡片：** 卡片副标题为“影响范围：…｜改的是：…｜优先级 N（数字越小越先写，越容易被后面的覆盖）”；卡片内带选择器类名条；点卡片后真实预览高亮。
-- **`.mes_text` 范围说明：** 说明内容含“只负责正文”，并说明父级 `.mes` / `.mes_block`、头像和按钮分别写到哪；项目卡片搜索行有“在哪：”位置提示。
-- **`.no-blur` 说明：** 标题“去掉模糊”；弹窗有“逐词拆开看 / 层级与优先级 / 写在哪里合适 / 用了之后出 bug 怎么调”板块；无 `undefined`、无“不认识：no”；有“推测用途”；逐词行含 `no-blur`、`去掉模糊`、`no = 不加/没有`、`blur = 模糊`；写在哪 ≥3 项、调 bug ≥5 项；复制逐词解释含 `no-blur = 去掉模糊`；点“在预览里高亮这块”会关闭弹窗并框出 `.no-blur`。
-- **平板：** 点区域行后 `data-tablet-panel` 自动变成 `closed`，真实预览露出并出现高亮框和 `active` 状态条。
-- **手机：** 点区域行后自动切到 `data-mobile-view="canvas"`，出现高亮框，状态条含“共 2 处”。
-- **回归基线：** 默认“AI 许愿”入口、本地模拟 API 上下文与隐私、草稿接受 / 丢弃 / 去代码页、原生抽屉 / 世界书 / 扩展页、跨源恢复与外链拦截、专注预览不重载、模板库、11 章教程、平板与手机布局、`#customCSS` 哨兵全程未变、退出后预览节点清理干净。
+- **整套示例：** 点“一键追加到代码区并预览”后，真实预览里金属顶栏、皮革聊天区、毛玻璃角色气泡、纸张用户气泡、哑光输入栏、霓虹发送按钮同时出现；原有 CSS 保留；示例卡与完整代码可在弹窗查看。截图为 `39-full-example-applied.png`、`40-full-example-modal.png`。
+- **6 材质：** 逐个在真实 `.mes_text` 上读取 computed style，6 项均真实改变并截图（`41-material-*.png`），数值见上表。
+- **选择器框：** 官方目录行与项目卡片的选择器条为白底深字、可换行；点击后剪贴板逐字等于选择器原文并显示“已复制”，截图 `33-selector-copied.png`；点“发到代码区”追加空规则且不覆盖原 CSS。
+- **手机 390：** 项目卡片标题、位置、状态、类名条完整可读，截图 `42-mobile-project-card.png`；底部条紧凑 / 展开 / 左贴边 / 右贴边截图 `23-mobile-dock-compact.png`、`23-mobile-dock-expanded.png`、`43-mobile-dock-docked-left.png`、`44-mobile-dock-docked-right.png`；桌面贴边截图 `39-dock-docked-left.png`、`39b-dock-docked-right.png`。
+- **纯 CSS 工作台：** 代码页无 JavaScript 页签与运行 / 停止 / 导入 / 导出按钮；AI 系统提示词只要求 CSS；导入本地 CSS 后落到工作台 CSS 代码区并即时预览，`#customCSS` 哨兵全程未变；旧 `customJs` 导入被静默忽略。
+- **回归基线：** 默认“AI 许愿”入口、本地模拟 API 上下文与隐私、草稿接受 / 丢弃 / 去代码页、真实预览原生抽屉 / 世界书 / 扩展页、跨源恢复与外链拦截、专注预览不重载、11 章教程、目录筛选与中文搜英文、模板库、平板与手机布局、退出后预览节点清理干净。
 
-### 官方宿主截图（本轮新增 9 张）
+### 关键截图
 
-- [30 · 点选区域列表整行后，真实预览里橙色高亮当前项并标 `1/2`](../official-host-review-artifacts-0.4.0-local.18/screenshots/30-click-row-highlight.png)
-- [31 · 点“下一处”切到第 2 处（标签 `2/2`）](../official-host-review-artifacts-0.4.0-local.18/screenshots/31-highlight-next.png)
-- [32 · 当前预览没找到类名时的明确提示](../official-host-review-artifacts-0.4.0-local.18/screenshots/32-highlight-missing.png)
-- [33 · 点浅色“类名”条后复制选择器原文并显示“已复制”](../official-host-review-artifacts-0.4.0-local.18/screenshots/33-selector-copied.png)
-- [34 · `.no-blur` 说明弹窗：去掉模糊、逐词拆开看、层级 / 写在哪 / 怎么调 bug](../official-host-review-artifacts-0.4.0-local.18/screenshots/34-no-blur-info-modal.png)
-- [35 · `.mes_text` 说明只讲正文文字，并指出父级 / 头像 / 按钮该写哪](../official-host-review-artifacts-0.4.0-local.18/screenshots/35-mes-text-scope-note.png)
-- [36 · 手机点区域行后自动切到预览页并高亮](../official-host-review-artifacts-0.4.0-local.18/screenshots/36-mobile-highlight.png)
-- [37 · 点“项目已添加内容”卡片后真实预览高亮](../official-host-review-artifacts-0.4.0-local.18/screenshots/37-project-card-highlight.png)
-- [38 · 平板点区域行后自动收起编辑抽屉并露出预览高亮](../official-host-review-artifacts-0.4.0-local.18/screenshots/38-tablet-highlight.png)
+- [整套示例应用后的真实预览](../official-host-review-artifacts-0.4.0-local.19/screenshots/39-full-example-applied.png)
+- [整套示例卡片与代码](../official-host-review-artifacts-0.4.0-local.19/screenshots/40-full-example-modal.png)
+- [6 种材质截图目录](../official-host-review-artifacts-0.4.0-local.19/screenshots/)
+- [手机 390 项目卡片](../official-host-review-artifacts-0.4.0-local.19/screenshots/42-mobile-project-card.png)
+- [手机底部条紧凑](../official-host-review-artifacts-0.4.0-local.19/screenshots/23-mobile-dock-compact.png)
+- [手机底部条展开](../official-host-review-artifacts-0.4.0-local.19/screenshots/23-mobile-dock-expanded.png)
+- [手机底部条左贴边](../official-host-review-artifacts-0.4.0-local.19/screenshots/43-mobile-dock-docked-left.png)
+- [手机底部条右贴边](../official-host-review-artifacts-0.4.0-local.19/screenshots/44-mobile-dock-docked-right.png)
+- [白底选择器与“已复制”](../official-host-review-artifacts-0.4.0-local.19/screenshots/33-selector-copied.png)
 
-完整 40 张截图（含 local.17 保留的 31 张基线）见 [official-host-review-artifacts-0.4.0-local.18/screenshots](../official-host-review-artifacts-0.4.0-local.18/screenshots/)。
+完整截图见 `official-host-review-artifacts-0.4.0-local.19/screenshots/`。
 
 ## 实测范围与边界
 
-截图和交互来自隔离官方 SillyTavern 1.20.1 宿主里的同源真实预览页面，不是自制聊天样例。实测覆盖默认许愿入口、示例填入、本地教学、AI 模板回复与参考类名、说明弹窗新板块与复制、11 章教程（图源 / 效果）、目录四档筛选与中文搜英文、官方推测翻译、模板库、代码手写与本地导入导出、原生顶栏抽屉 / 世界书 / 扩展页、专注预览、设备切换、跨源离开与恢复、外链拦截、关闭在途请求、手机横滑与触摸排除；本轮新增覆盖桌面 / 平板 / 手机三端的点行高亮、下一处循环、未找到提示、类名复制、项目卡片高亮和 `.no-blur` / `.mes_text` 说明；并未把酒馆全部面板逐页点遍，也不把 10,463 项目录当作已逐项实测。
+截图和交互来自隔离官方 SillyTavern 1.20.1 宿主里的同源真实预览页面，不是自制聊天样例。本轮覆盖整套示例追加与生效、6 材质真实 computed style、选择器框复制与发到代码区、手机 390 卡片、底部条拖拽与左右贴边折叠、纯 CSS 工作台与导入落点；没有把酒馆全部面板逐页点遍，也不把 10,463 项目录当作已逐项实测。
 
-- **高亮层范围：** 高亮框只画在预览 iframe 的临时层里，不写进作品 CSS、不写进酒馆 `#customCSS`；点击“取消高亮”、关闭工作台或重新载入预览都会清理。
 - **预览实例边界：** 预览是同源独立实例，与主页面共享同一浏览器存储（账号、localStorage）；两边运行状态彼此独立，但在预览里做的原生操作（切换角色、发送消息等）会写入共享存储。
-- **加载时间：** 预览是一份完整酒馆页面，首次加载约 3～6 秒；切换专注预览、切设备不重新加载。
-- **AI 为本地模拟：** 请求由 Playwright 拦截为本机模拟 Chat Completions 响应，测试密钥是本机假值，未调用外部模型，不能据此判断真实服务的连通性、输出质量或费用。
-- **翻译与卡片范围：** 官方候选的中文白话来自英文词根与来源路径的静态翻译，没把握的已标“推测：…”，不等于运行行为验证；新手卡片是手写的 147 个高频区域，自动测试检查每张字段齐全、代码可复制并包含本轮发现的分类与范围回归断言，但没有把 147 张逐张放进真实酒馆页面点开核实，其余官方候选使用按类别生成的通用卡片，不保证每个候选都有专属说明。
+- **预览 CSS 边界：** 预览 CSS 只在工作台打开期间临时注入，退出工作台连同预览页面一起移除；不会写入酒馆 `#customCSS`。由配方 / 属性生成的规则排在作品手写 CSS 前，手写规则可以覆盖前面的生成结果。
+- **AI 为本地模拟：** 官方宿主测试中的 AI 请求由 Playwright 拦截为本机模拟 Chat Completions 响应，测试密钥是本机假值，未调用外部模型，不能据此判断真实服务的连通性、输出质量或费用。
+- **材质实测条件：** 6 材质是在默认深色官方主题的 `.mes_text` 上、临时清空手写 CSS 后测得；不同主题、扩展或用户自己的 `!important` 规则仍可能改变最终显示，需要以实际页面为准。
 - **复制与权限：** 优先使用 `navigator.clipboard`，在无权限或非安全上下文下回退到 `execCommand('copy')`；官方宿主实测在授予剪贴板权限的本地 Chromium 中逐字比对通过，未在实体手机浏览器上逐一验证。
 - **视口模拟：** 桌面 / 平板 / 手机均为隔离 Chromium 视口（手机为 390×844 + 触摸事件模拟），不是实体手机或第三方客户端实测。
+- **目录与卡片范围：** 147 张手写卡片与 9,880 个官方候选未逐个在真实酒馆页面点开核对；官方候选翻译来自英文词根与来源路径的静态推测，没把握的已标“推测：…”，并附来源文件与页面位置。
 
 ## 审阅包内容
 
-审阅 ZIP 包含完整源文件（含本说明与 README）、静态与行为测试、官方宿主回归脚本与 JSON 报告、四十张真实页面截图，以及测试中导出的 CSS / JS 文件。可在 [official-host-review-artifacts-0.4.0-local.18](../official-host-review-artifacts-0.4.0-local.18/) 查看本地原始材料。
+审阅 ZIP 包含完整源文件（含本说明与 README）、静态与行为测试、官方宿主回归脚本与 JSON 报告、6 材质实测 JSON、真实页面截图，以及测试中导出的 CSS 文件。原始材料在 `official-host-review-artifacts-0.4.0-local.19/`。

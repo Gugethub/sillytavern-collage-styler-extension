@@ -13,7 +13,6 @@ const PROJECT_VERSION = 5;
 const MAX_COMPONENTS = TARGETS.length;
 const MAX_DECORATIONS = 100;
 const MAX_CUSTOM_CSS = 120000;
-const MAX_CUSTOM_JS = 120000;
 const MAX_CHAT_TURNS = 12;
 const MAX_PROJECT_ASSET_BYTES = 40 * 1024 * 1024;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -330,7 +329,6 @@ function ensureProject(settings) {
       selectedDecorationId: '',
       creator: normalizeCreator(),
       customCss: '',
-      customJs: '',
       themeVars: [],
     };
   }
@@ -341,7 +339,7 @@ function ensureProject(settings) {
   project.device = ['mobile', 'tablet', 'desktop'].includes(project.device) ? project.device : 'mobile';
   delete project.liveEnabled;
   project.customCss = typeof project.customCss === 'string' ? project.customCss.slice(0, MAX_CUSTOM_CSS) : '';
-  project.customJs = typeof project.customJs === 'string' ? project.customJs.slice(0, MAX_CUSTOM_JS) : '';
+  delete project.customJs;
   project.themeVars = normalizeThemeVars(project.themeVars);
   if (!Array.isArray(project.components)) project.components = defaultComponents();
   project.components = project.components.slice(0, MAX_COMPONENTS).filter((item) => item && typeof item === 'object'
@@ -394,10 +392,10 @@ export function validateCodeDraft(data) {
   if (Object.keys(data).some((key) => !['reply', 'summary', 'css', 'js', 'references', 'steps', 'template', 'imageLine', 'imageHint', 'previewWhere'].includes(key))) throw new Error('AI 回复包含暂不支持的字段，已忽略。');
   const reply = String(data.reply || data.summary || '').trim().slice(0, 1200);
   const hasCss = Object.hasOwn(data, 'css') && data.css !== null;
-  const hasJs = Object.hasOwn(data, 'js') && data.js !== null;
-  if ((hasCss && typeof data.css !== 'string') || (hasJs && typeof data.js !== 'string')) throw new Error('AI 返回的 CSS / JavaScript 草稿必须是完整文字。');
-  if ((hasCss && data.css.length > MAX_CUSTOM_CSS) || (hasJs && data.js.length > MAX_CUSTOM_JS)) throw new Error('AI 草稿超过本地项目可保存的代码长度。');
-  if (!reply && !hasCss && !hasJs) throw new Error('AI 回复没有文字或代码草稿。');
+  // SillyTavern 的用户侧自定义只有 CSS；旧模型偶尔仍返回 js 字段，这里静默忽略，不保存也不报错。
+  if (hasCss && typeof data.css !== 'string') throw new Error('AI 返回的 CSS 草稿必须是完整文字。');
+  if (hasCss && data.css.length > MAX_CUSTOM_CSS) throw new Error('AI 草稿超过本地项目可保存的 CSS 长度。');
+  if (!reply && !hasCss) throw new Error('AI 回复没有文字或 CSS 代码草稿。');
   const references = Array.isArray(data.references) ? data.references.slice(0, 12).map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
     const label = String(item.label || '').trim().slice(0, 80);
@@ -410,7 +408,7 @@ export function validateCodeDraft(data) {
   const imageLine = data.imageLine === undefined || data.imageLine === null ? '' : String(data.imageLine).trim().slice(0, 300);
   const imageHint = data.imageHint === undefined || data.imageHint === null ? '' : String(data.imageHint).trim().slice(0, 300);
   const previewWhere = data.previewWhere === undefined || data.previewWhere === null ? '' : String(data.previewWhere).trim().slice(0, 200);
-  return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), hasCss, hasJs, css: hasCss ? data.css : undefined, js: hasJs ? data.js : undefined, references, steps, template, imageLine, imageHint, previewWhere };
+  return { reply: reply || '代码草稿已生成，请在编辑器检查。', summary: String(data.summary || reply || 'AI 生成了一份待检查的代码草稿。').slice(0, 500), hasCss, css: hasCss ? data.css : undefined, references, steps, template, imageLine, imageHint, previewWhere };
 }
 
 // 从说明文字里找出完整的 {...} / [...] 片段（尊重字符串与转义），只用于 JSON.parse 校验，不执行任何内容。
@@ -464,14 +462,13 @@ export function parseCodeDraft(text) {
     catch (error) { validationError ||= error; }
   }
   if (validationError) throw validationError;
-  throw new Error('AI 回复里没有可解析的 JSON 代码草稿（可能夹带了说明文字或格式损坏）；请重试一次，或到“CSS / JS 代码”页手写。');
+  throw new Error('AI 回复里没有可解析的 JSON 代码草稿（可能夹带了说明文字或格式损坏）；请重试一次，或到“CSS 代码”页手写。');
 }
 
 
 export function createVisualEditor({ getSettings, saveSettings, getImageAssets, addImageFromUrl, addImageFromFile } = {}) {
   let root = null;
   let activeTab = 'assistant';
-  let codeLanguage = 'css';
   let codeSearchOffset = 0;
   let searchQuery = '';
   let componentQuery = '';
@@ -808,7 +805,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       const existingAt = current.customCss.indexOf(existingLine);
       if (existingAt < 0) current.customCss = `${current.customCss}${current.customCss ? '\n\n' : ''}${block}`.slice(0, MAX_CUSTOM_CSS);
     }
-    codeLanguage = 'css';
     activeTab = 'code';
     recentPicks = [{ selector, label, at: Date.now() }, ...recentPicks.filter((item) => item.selector !== selector)].slice(0, 6);
     save();
@@ -845,7 +841,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       current.customCss = next;
       save();
     }
-    codeLanguage = 'css';
     activeTab = 'code';
     updatePreview();
     renderAll();
@@ -867,7 +862,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       project().customCss = result.css;
       save();
     }
-    codeLanguage = 'css';
     activeTab = 'code';
     modalState = null;
     renderModal();
@@ -1126,6 +1120,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const previous = GUIDE_CHAPTERS[index - 1];
     const next = GUIDE_CHAPTERS[index + 1];
     const cheatSheet = guideCheatSheet();
+    const fullExample = templateById('full-site-demo');
     return `<div class="cue-ve-modal cue-ve-guide-modal" role="dialog" aria-modal="true" aria-label="新手美化教程">
       <header class="cue-ve-modal-head">
         <div><span class="cue-ve-eyebrow">新手美化教程 · 第 ${index + 1}/${GUIDE_CHAPTERS.length} 章</span><h2>${escapeHTML(chapter.title)}</h2></div>
@@ -1141,6 +1136,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
           const target = findTargetBySelectorOrLabel(ref);
           return `<span class="cue-ve-ref"><button type="button" data-ve-copy="${escapeHTML(ref)}"><code>${escapeHTML(ref)}</code></button>${target ? `<button type="button" class="cue-ve-ref-info" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(target.id)}" aria-label="查看 ${escapeHTML(ref)} 的说明">说明</button>` : ''}</span>`;
         }).join('')}</div></section>` : ''}
+        ${fullExample ? `<section class="cue-ve-guide-full-example"><h3>整套示例：墨金玻璃酒馆（整站，一键写进 CSS）</h3><p>小抄只是一句话，下面是完整的一整套：顶栏金属、聊天区皮革、气泡毛玻璃、用户消息纸张、输入栏哑光、发送按钮霓虹。每行都有白话注释，追加后不会覆盖你已有的 CSS，中央真实预览会立刻变化；想换图就找注释里“换图改这一行”。</p><details class="cue-ve-template-code"><summary>先展开看整套示例代码（${fullExample.code.split('\n').length} 行）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(fullExample.code)}</code></pre><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(fullExample.code)}">复制整套示例代码</button></details><div class="cue-ve-modal-actions"><button type="button" class="cue-ve-button" data-ve-action="apply-template" data-template-id="full-site-demo">一键追加整套示例并预览</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">看全部 ${NEWBIE_TEMPLATE_COUNT} 套模板</button></div></section>` : ''}
         ${cheatSheet ? `<details class="cue-ve-cheat-sheet"><summary>常用写法小抄（点开复制）</summary><pre class="cue-ve-code-block"><code>${escapeHTML(cheatSheet)}</code></pre><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy="${escapeHTML(cheatSheet)}">复制小抄</button></details>` : ''}
         <div class="cue-ve-modal-actions">
           ${previous ? `<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="${escapeHTML(previous.id)}">上一章：${escapeHTML(previous.title.replace(/^\d+\s*·\s*/, ''))}</button>` : ''}
@@ -1159,7 +1155,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       </header>
       <div class="cue-ve-modal-body">
         <p class="cue-ve-guide-summary">每套模板都写好完整 CSS 和逐行白话注释，套用前可以先展开看代码。点“一键追加到代码区”只会把模板接在现有 CSS 末尾（当前 ${existing.length.toLocaleString()} 字），不会覆盖你已经写的代码；追加后立刻在中央真实预览看到变化，想换图就找注释里“换图改这一行”。</p>
-        <div class="cue-ve-template-grid">${NEWBIE_TEMPLATES.map((template) => `<article class="cue-ve-template-card" data-template-card="${escapeHTML(template.id)}">
+        <div class="cue-ve-template-grid">${NEWBIE_TEMPLATES.map((template) => `<article class="cue-ve-template-card${template.id === 'full-site-demo' ? ' is-full-example' : ''}" data-template-card="${escapeHTML(template.id)}">
           <header><h3>${escapeHTML(template.name)}</h3><span class="cue-ve-template-count">${template.code.split('\n').length} 行</span></header>
           <p class="cue-ve-template-suitable"><strong>适用区域：</strong>${escapeHTML(template.suitable || '')}</p>
           <p class="cue-ve-template-effect"><strong>预览效果：</strong>${escapeHTML(template.effect || '')}</p>
@@ -1214,6 +1210,8 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       .sort((left, right) => left.component.priority - right.component.priority || left.index - right.index);
     const merged = new Map();
     const pseudoRules = [];
+    const noBlurGuards = new Map();
+    const hostProtected = new Set(['background-color', 'backdrop-filter', '-webkit-backdrop-filter', 'text-shadow', 'border', 'border-color']);
     const propertyOrder = new Map(PROPERTY_GROUPS.flatMap((group) => group.properties.map((property, index) => [property.key, group.properties.length * PROPERTY_GROUPS.findIndex((item) => item.id === group.id) + index])));
 
     for (const { component, index } of ordered) {
@@ -1222,10 +1220,23 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       const selector = componentSelector(component);
       if (!selector) continue;
       const cssProperties = usePending && pendingSuggestion?.componentId === component.id ? pendingSuggestion.cssProperties : component.cssProperties;
+      const recipeItems = recipeDeclarations(component.recipe);
       const declarations = [
         ...collectDeclarations({ ...component, cssProperties }),
-        ...recipeDeclarations(component.recipe).map((item) => ({ property: item.property, value: item.value, important: false, source: 'recipe' })),
+        ...recipeItems.map((item) => ({ property: item.property, value: item.value, important: hostProtected.has(item.property), source: 'recipe' })),
       ];
+      // 酒馆的“关闭模糊”开关会用 body.no-blur 规则强制取消模糊、改回顶栏/输入栏底色。
+      // 这里记下需要补一条更高优先级保护规则的配方属性。
+      for (const item of recipeItems) {
+        if (item.property === 'background-color' && (selector === '#top-bar' || selector === '#send_form')) {
+          if (!noBlurGuards.has(selector)) noBlurGuards.set(selector, new Map());
+          noBlurGuards.get(selector).set(item.property, item.value);
+        }
+        if ((item.property === 'backdrop-filter' || item.property === '-webkit-backdrop-filter') && !selector.includes('#')) {
+          if (!noBlurGuards.has(selector)) noBlurGuards.set(selector, new Map());
+          noBlurGuards.get(selector).set(item.property, item.value);
+        }
+      }
       const image = normalizeImageSettings(component, component.targetId);
       const asset = imageAssetFor(image.imageAssetId);
       const imageUrl = imageSources?.get(image.imageAssetId) || asset?.src || '';
@@ -1291,6 +1302,10 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       const comment = String(rule.name || '头像装饰框').replace(/[\r\n*]/g, ' ').slice(0, 70);
       rules.push(`/* 顺序 ${rule.priority} · ${comment} */\n${rule.selector} {\n${rule.declarations.map(([property, value]) => `  ${property}: ${value};`).join('\n')}\n}`);
     });
+    for (const [selector, properties] of noBlurGuards) {
+      const declarations = [...properties.entries()].map(([property, value]) => `  ${property}: ${String(value).replace(/\s*!important\s*$/i, '')} !important;`).join('\n');
+      rules.push(`/* 酒馆关闭模糊时也保留材质底色和毛玻璃 */\nbody.no-blur ${selector} {\n${declarations}\n}`);
+    }
     const decorationLayers = current.decorations.map((decoration) => {
       const asset = imageAssetFor(decoration.imageAssetId);
       const source = imageSources?.get(decoration.imageAssetId) || asset?.src || '';
@@ -1344,7 +1359,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       <div class="cue-ve-workspace">
         <aside class="cue-ve-panel cue-ve-left">
           <div class="cue-ve-panel-heading"><div><h2>选择要美化的内容</h2><p>搜索酒馆页面位置，或先导入图源做装饰</p></div><span class="cue-ve-count" data-ve="component-count"></span></div>
-          <section class="cue-ve-beginner-steps" aria-label="美化工作台操作步骤"><strong>美化工作台 · 有想法就许愿</strong><ol><li>右侧“AI 许愿”是主入口：直接说想改成什么样，AI 会读取当前代码和中央真实酒馆页面，写好 CSS / JS 草稿；不懂类名时它会用白话教你怎么做并给出参考类名。</li><li>草稿会先显示在中央真实酒馆页面里，检查后点“接受并保存到作品”，不满意就丢弃。</li><li>也可以切到“CSS / JS 代码”自己手写，或在真实预览里点选页面元素，把类名直接发到代码区；全局代码只通过本地文件导入 / 导出，不会写入酒馆设置。</li></ol><div class="cue-ve-beginner-actions"><button type="button" class="cue-ve-button cue-ve-guide-open" data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不懂类名从这里开始）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">抄作业模板库（14 套一键套用）</button></div></section>
+          <section class="cue-ve-beginner-steps" aria-label="美化工作台快捷入口"><strong>不知道从哪开始？</strong><div class="cue-ve-beginner-actions"><button type="button" class="cue-ve-button cue-ve-guide-open" data-ve-action="open-guide" data-ve-chapter="composition">新手教程</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">模板库（${NEWBIE_TEMPLATE_COUNT} 套）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="apply-template" data-template-id="full-site-demo">整套示例（一键写入 CSS）</button></div></section>
           <div class="cue-ve-create-tools"><strong>图源 → 新装饰位置</strong><p>选一张图，工作台会自动生成可移动、可缩放、可调透明度的 CSS 图层。</p><button type="button" class="cue-ve-button" data-ve-action="choose-decoration-file">导入本地图片</button><label class="cue-ve-field">或粘贴 HTTPS 图片直链<input type="url" data-ve-field="decoration-url" placeholder="https://…" inputmode="url"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="add-remote-decoration">用直链新建装饰</button></div>
           <div class="cue-ve-decoration-list" data-ve="decoration-list"></div>
           <h3 class="cue-ve-list-subheading">已添加的酒馆页面位置</h3>
@@ -1361,7 +1376,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
             </div>
             <div class="cue-ve-target-list" data-ve="target-list"></div>
           </details>
-          <p class="cue-ve-help">区域名称用白话显示；点“说明”看详细解释，点左边的名称直接加入项目。</p>
         </aside>
         <main class="cue-ve-center">
           <div class="cue-ve-canvas-toolbar">
@@ -1396,7 +1410,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         <aside class="cue-ve-panel cue-ve-right">
           <nav class="cue-ve-tabs" role="tablist" aria-label="AI 许愿、代码编辑与辅助工具">
             <button type="button" role="tab" data-ve-tab="assistant" class="cue-ve-tab-wish">AI 许愿</button>
-            <button type="button" role="tab" data-ve-tab="code">CSS / JS 代码</button>
+            <button type="button" role="tab" data-ve-tab="code">CSS 代码</button>
             <button type="button" role="tab" data-ve-tab="properties">配方与属性</button>
             <button type="button" role="tab" data-ve-tab="work">作品资料</button>
             <button type="button" class="cue-ve-tablet-panel-close" data-ve-action="close-tablet-inspector" aria-label="收起编辑面板">收起</button>
@@ -1413,7 +1427,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       <input type="file" accept="application/json,.json" data-ve="import-file" hidden>
       <input type="file" accept="image/png,image/webp,image/jpeg,image/gif,image/avif,.png,.webp,.jpg,.jpeg,.gif,.avif" data-ve="decoration-file" hidden>
       <input type="file" accept="text/css,.css" data-ve="import-css-file" hidden>
-      <input type="file" accept="text/javascript,application/javascript,.js" data-ve="import-js-file" hidden>
     `;
     return element;
   }
@@ -1479,7 +1492,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     const sourceNote = !target ? '这是从当前 SillyTavern 真实页面点选出的目标；选择器只用于生成作品 CSS，不会写进酒馆样式框。'
       : target.source === 'official-source' ? '这是固定版本的源码静态候选，当前酒馆页面没有逐项实测；可先用“在真实页面预览”确认命中。'
         : '这条白话位置来自整理过的酒馆美化手册/主题资料；可用真实页面预览检查当前客户端是否有该区域。';
-    return `<section class="cue-ve-baby-guide"><strong>新手教程 · ${escapeHTML(label)}</strong><ol><li>想换风格：先在下面“当前区域的配方”点一个材质面（例如毛玻璃），再拖材质强度和圆角，预览会马上变化。</li><li>要加图片：点“上传图片到素材库”或粘贴图床 HTTPS 直链，再选择图片的显示方式。</li><li>要挪位置：在配方里展开“边距、位移、旋转、缩放与层级”；文字和颜色用下面的属性开关。</li><li>检查预览满意后点“保存作品”，或在“CSS / JS 代码”页导出 CSS 文件到本地。</li></ol><p>所在位置：${escapeHTML(group)}。${escapeHTML(sourceNote)}</p><div class="cue-ve-baby-actions">${target ? `<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(target.id)}">看这个位置的详细说明</button>` : ''}<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="composition">打开完整新手教程</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">抄作业模板库</button></div></section>`;
+    return `<section class="cue-ve-baby-guide"><strong>新手教程 · ${escapeHTML(label)}</strong><ol><li>想换风格：先在下面“当前区域的配方”点一个材质面（例如毛玻璃），再拖材质强度和圆角，预览会马上变化。</li><li>要加图片：点“上传图片到素材库”或粘贴图床 HTTPS 直链，再选择图片的显示方式。</li><li>要挪位置：在配方里展开“边距、位移、旋转、缩放与层级”；文字和颜色用下面的属性开关。</li><li>检查预览满意后点“保存作品”，或在“CSS 代码”页导出 CSS 文件到本地。</li></ol><p>所在位置：${escapeHTML(group)}。${escapeHTML(sourceNote)}</p><div class="cue-ve-baby-actions">${target ? `<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-target-info" data-ve-target-id="${escapeHTML(target.id)}">看这个位置的详细说明</button>` : ''}<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="composition">打开完整新手教程</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">抄作业模板库</button></div></section>`;
   }
 
   function renderQuickPlacement(component, state) {
@@ -1753,7 +1766,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       : `<div class="cue-ve-wish-empty"><strong>说出想法就行，不用懂代码</strong><p>点一句示例，或者直接写下你想改成的样子。</p><div class="cue-ve-wish-examples" aria-label="许愿示例">${WISH_EXAMPLES.map((item) => `<button type="button" data-ve-wish="${escapeHTML(item)}">${escapeHTML(item)}</button>`).join('')}</div></div>`;
     inspector.innerHTML = `<div class="cue-ve-assistant cue-ve-code-assistant cue-ve-wish">
       <div class="cue-ve-wish-scroll">
-        <div class="cue-ve-assistant-intro"><strong>对 AI 许愿 · 说出想法就能改，不懂类名也能问</strong><p>AI 会读取当前 CSS / JS 和预览里的真实酒馆页面，写好草稿先给你看；不知道要改哪个类名，就直接问“新手怎么美化聊天气泡”，它会用白话教你、给出参考类名和步骤。可以接着追问“刚才那个再亮一点”。</p>
+        <div class="cue-ve-assistant-intro"><strong>对 AI 许愿 · 说出想法就能改，不懂类名也能问</strong><p>AI 会读取当前 CSS 和预览里的真实酒馆页面，写好草稿先给你看；不知道要改哪个类名，就直接问“新手怎么美化聊天气泡”，它会用白话教你、给出参考类名和步骤。可以接着追问“刚才那个再亮一点”。</p>
           <div class="cue-ve-assistant-links"><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-templates">抄作业模板库（先套一套再改）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不用 AI 也能看）</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="images">图源与引图</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="effects">效果教程</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-guide" data-ve-chapter="ai">怎么向 AI 许愿</button></div>
           ${configured ? '' : '<p class="cue-ve-local-teach-hint">还没填 AI 服务：现在直接提问也可以，会用工作台内置的目录和教程回答你（不会改代码）。</p>'}
         </div>
@@ -1761,13 +1774,13 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
           <label class="cue-ve-field">Chat Completions API 地址<input type="url" data-ve-api="endpoint" value="${escapeHTML(api.endpoint)}" placeholder="https://服务地址/v1/chat/completions" autocomplete="url"></label>
           <label class="cue-ve-field">模型名称<input type="text" data-ve-api="model" value="${escapeHTML(api.model)}" placeholder="填写服务支持的模型名" autocomplete="off"></label>
           <label class="cue-ve-field">API Key（只在此工作台打开时保留）<input type="password" data-ve-api="key" value="${escapeHTML(apiKey)}" placeholder="可留空；不会保存或导出" autocomplete="off"></label>
-          <p>会发送你的问题、当前 CSS / JS、酒馆版本、视口和选区；不会读取或发送酒馆聊天消息正文。请求发往你填写的 API 服务。</p>
+          <p>会发送你的问题、当前 CSS、酒馆版本、视口和选区；不会读取或发送酒馆聊天消息正文。请求发往你填写的 API 服务。</p>
         </details>
         <details class="cue-ve-ai-context" aria-label="即将提供给 AI 的工作台上下文"><summary>AI 能看到的真实上下文</summary><span>酒馆：${escapeHTML(hostVersion())}</span><span>设备布局：${escapeHTML(workbenchMode())} · ${Math.round(viewportWidth())}×${Math.round(viewportHeight())}</span><span>选中区域：${escapeHTML(component?.name || '尚未选中；可先到真实预览页点选')}</span>${selector ? `<code>${escapeHTML(selector)}</code>` : ''}</details>
         ${renderCodeDraftActions()}
         <div class="cue-ve-chat-log" data-ve="chat-log" aria-live="polite">${log}</div>
         <div class="cue-ve-chat-error" data-ve="assistant-status" role="status"></div>
-        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：CSS 临时显示在真实酒馆页面，JS 需在代码页点“运行 JS”；检查后接受或丢弃。</p>
+        <p class="cue-ve-code-warning">AI 建议只是未保存草稿：CSS 会临时显示在真实酒馆页面，检查后接受并保存到作品，或丢弃草稿。</p>
       </div>
       <form data-ve="assistant-form" class="cue-ve-chat-form cue-ve-wish-form"><label for="cue-ve-chat-input">你想把酒馆改成什么样？</label><textarea id="cue-ve-chat-input" rows="3" maxlength="3000" placeholder="例如：聊天气泡改成半透明磨砂玻璃，字再亮一点…"></textarea><button type="submit" class="cue-ve-button"${isRequesting ? ' disabled' : ''}>${isRequesting ? '正在读取上下文并生成…' : '许愿并生成代码'}</button></form>
     </div>`;
@@ -1843,15 +1856,15 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
 
   function codeValue(key) {
     if (key === 'customCss' && pendingCodeDraft?.hasCss) return pendingCodeDraft.customCss;
-    if (key === 'customJs' && pendingCodeDraft?.hasJs) return pendingCodeDraft.customJs;
-    return project()[key] || '';
+    return key === 'customCss' ? project().customCss || '' : '';
   }
 
   function updateCodeValue(key, value) {
-    const textValue = String(value || '').slice(0, key === 'customCss' ? MAX_CUSTOM_CSS : MAX_CUSTOM_JS);
-    if (pendingCodeDraft && ((key === 'customCss' && pendingCodeDraft.hasCss) || (key === 'customJs' && pendingCodeDraft.hasJs))) {
-      pendingCodeDraft[key] = textValue;
-      if (key === 'customCss') updatePreview();
+    if (key !== 'customCss') return;
+    const textValue = String(value || '').slice(0, MAX_CUSTOM_CSS);
+    if (pendingCodeDraft?.hasCss) {
+      pendingCodeDraft.customCss = textValue;
+      updatePreview();
       const count = root?.querySelector('[data-ve="code-char-count"]');
       if (count) count.textContent = `${textValue.length.toLocaleString()} 字`;
       setStatus('你正在编辑未保存的 AI 草稿；点“接受并保存”才会写入本地作品。');
@@ -1863,21 +1876,20 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function renderCodeDraftActions(showOpenCode = activeTab !== 'code') {
-    if (!pendingCodeDraft) return '';
-    const items = [pendingCodeDraft.hasCss ? 'CSS 草稿' : '', pendingCodeDraft.hasJs ? 'JavaScript 草稿' : ''].filter(Boolean).join(' + ');
+    if (!pendingCodeDraft?.hasCss) return '';
     const openCode = showOpenCode ? '<button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="open-code-draft">去代码页检查</button>' : '';
-    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 尚未保存</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（${escapeHTML(items)}）</p><p>CSS 草稿已临时放到真实酒馆页面预览；JavaScript 只有点“运行 JS”才会执行。</p><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">接受并保存到作品</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openCode}</div></section>`;
+    return `<section class="cue-ve-proposal cue-ve-code-draft"><h3>AI 代码草稿 · 尚未保存</h3><p>${escapeHTML(pendingCodeDraft.summary || 'AI 已生成可检查的代码草稿。')}（CSS 草稿）</p><p>CSS 草稿已临时放到真实酒馆页面预览，检查满意后接受并保存到作品。</p><div><button type="button" class="cue-ve-button" data-ve-action="accept-code-draft">接受并保存到作品</button><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="discard-code-draft">丢弃草稿</button>${openCode}</div></section>`;
   }
 
   function findNextCodeMatch() {
     const query = String(cssSearchQuery || '').trim();
     const editor = root?.querySelector('#cue-ve-code-editor');
-    if (!query || !editor) { setStatus('先输入要查找的文字，再选择 CSS 或 JavaScript 代码页。', true); return; }
+    if (!query || !editor) { setStatus('先在 CSS 代码里输入要查找的文字。', true); return; }
     const source = editor.value.toLocaleLowerCase();
     const from = Math.max(0, Math.min(codeSearchOffset, source.length));
     let offset = source.indexOf(query.toLocaleLowerCase(), from);
     if (offset < 0 && from > 0) offset = source.indexOf(query.toLocaleLowerCase(), 0);
-    if (offset < 0) { setStatus(`当前 ${codeLanguage === 'js' ? 'JavaScript' : 'CSS'} 里没有找到“${query}”。`); return; }
+    if (offset < 0) { setStatus(`当前 CSS 里没有找到“${query}”。`); return; }
     codeSearchOffset = offset + query.length;
     editor.focus();
     editor.setSelectionRange(offset, offset + query.length);
@@ -1888,7 +1900,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     if (!pendingCodeDraft) return;
     const current = project();
     if (pendingCodeDraft.hasCss) current.customCss = pendingCodeDraft.customCss;
-    if (pendingCodeDraft.hasJs) current.customJs = pendingCodeDraft.customJs;
     const summary = pendingCodeDraft.summary;
     pendingCodeDraft = null;
     save();
@@ -1902,40 +1913,30 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     pendingCodeDraft = null;
     updatePreview();
     renderAll();
-    setStatus('已丢弃 AI 草稿；原有 CSS / JavaScript 代码和作品设置保持不变。');
+    setStatus('已丢弃 AI 草稿；原有 CSS 代码和作品设置保持不变。');
   }
 
   function renderCode() {
     const inspector = root?.querySelector('[data-ve="inspector"]');
     if (!inspector) return;
-    const key = codeLanguage === 'js' ? 'customJs' : 'customCss';
-    const value = codeValue(key);
-    const pending = !!pendingCodeDraft;
-    const running = !!sitePreview?.scriptActive;
-    const languageLabel = codeLanguage === 'js' ? 'JavaScript' : 'CSS';
+    const value = codeValue('customCss');
+    const pending = !!pendingCodeDraft?.hasCss;
     const savedCss = generateCss();
     inspector.innerHTML = `<div class="cue-ve-code-panel cue-ve-code-workbench">
       <header class="cue-ve-code-heading"><strong>代码工作区</strong><span data-ve="code-char-count">${value.length.toLocaleString()} 字</span></header>
-      <p class="cue-ve-code-intro">右侧直接编辑 CSS / JavaScript，中央显示当前真实 SillyTavern 页面。CSS 输入后即时临时预览；自动生成的 CSS 可折叠查看。保存与文件导入 / 导出都由你控制。</p>
-      <div class="cue-ve-code-tabs" role="tablist" aria-label="选择代码类型"><button type="button" data-ve-code-tab="css" aria-pressed="${codeLanguage === 'css'}">CSS 样式</button><button type="button" data-ve-code-tab="js" aria-pressed="${codeLanguage === 'js'}">JavaScript 交互</button></div>
+      <p class="cue-ve-code-intro">右侧直接编辑 CSS，中央显示当前真实 SillyTavern 页面。CSS 输入后即时临时预览；自动生成的 CSS 可折叠查看。保存与文件导入 / 导出都由你控制。</p>
       ${recentPicks.length ? `<div class="cue-ve-recent-picks" aria-label="最近点选的类名"><strong>最近点选的类名（点一下再插入一个空规则）</strong>${recentPicks.map((pick, index) => `<span class="cue-ve-recent-pick"><button type="button" data-ve-action="insert-recent-pick" data-index="${index}"><strong>${escapeHTML(pick.label)}</strong><code>${escapeHTML(pick.selector)}</code></button><button type="button" data-ve-copy="${escapeHTML(pick.selector)}" aria-label="复制 ${escapeHTML(pick.selector)}">复制</button></span>`).join('')}</div>` : ''}
-      ${codeLanguage === 'css' ? '<p class="cue-ve-code-tip">不知道写什么？<button type="button" class="cue-ve-link-button" data-ve-action="open-templates">打开抄作业模板库（一键追加，不覆盖已有代码）</button>，或<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="full-example">看第 9 章完整参考</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="images">第 4 章图源与引图</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="effects">第 6 章效果教程</button>，或在「真实预览」里点选页面元素后点「类名发到代码区」。</p>' : ''}
-      <div class="cue-ve-code-search"><label class="cue-ve-field">在当前 ${languageLabel} 中查找<input type="search" data-ve-code-search value="${escapeHTML(cssSearchQuery)}" placeholder="输入要查找的代码或选择器"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-code-next">查找下一处</button></div>
-      <label class="cue-ve-field cue-ve-code-editor-label">${languageLabel} 代码（${pending ? 'AI 未保存草稿' : '输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="${key}" placeholder="${codeLanguage === 'css' ? '例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。' : '例如：\napi.setStyle(\'#top-bar\', \'border-bottom\', \'3px solid #7ba7d8\');\n\n只有点“运行 JS”后，代码才会在当前真实酒馆页面执行。'}">${escapeHTML(value)}</textarea></label>
+      <p class="cue-ve-code-tip">不知道写什么？<button type="button" class="cue-ve-link-button" data-ve-action="open-templates">打开抄作业模板库（一键追加，不覆盖已有代码）</button>，或<button type="button" class="cue-ve-link-button" data-ve-action="apply-template" data-template-id="full-site-demo">一键追加整套示例（整站）</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="images">第 4 章图源与引图</button>、<button type="button" class="cue-ve-link-button" data-ve-action="open-guide" data-ve-chapter="effects">第 6 章效果教程</button>，或在「真实预览」里点选页面元素后点「类名发到代码区」。</p>
+      <div class="cue-ve-code-search"><label class="cue-ve-field">在当前 CSS 中查找<input type="search" data-ve-code-search value="${escapeHTML(cssSearchQuery)}" placeholder="输入要查找的代码或选择器"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-code-next">查找下一处</button></div>
+      <label class="cue-ve-field cue-ve-code-editor-label">CSS 代码（${pending ? 'AI 未保存草稿' : '输入会自动保存到本地作品'}）<textarea id="cue-ve-code-editor" rows="18" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-ve-code="customCss" placeholder="例如：\n#top-bar {\n  background: #243047;\n}\n\nCSS 会在当前酒馆页面即时临时预览。">${escapeHTML(value)}</textarea></label>
       <div class="cue-ve-code-actions">
         <button type="button" class="cue-ve-button" data-ve-action="save-code"${pending ? ' disabled' : ''}>保存代码</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy-target="#cue-ve-code-editor">复制当前 ${languageLabel} 代码</button>
+        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy-target="#cue-ve-code-editor">复制当前 CSS 代码</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="refresh-code-preview">更新 CSS 预览</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="preview-js">运行 JS 到真实页面</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="stop-preview-js"${running ? '' : ' disabled'}>停止 JS</button>
         <button type="button" class="cue-ve-button" data-ve-action="download-css">导出完整 CSS 到本地</button>
         <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-css">从本地导入 CSS</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="download-js">导出 JS 到本地</button>
-        <button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="import-js">从本地导入 JS</button>
       </div>
       <p class="cue-ve-code-warning">全局 CSS 仅能通过本地文件导入 / 导出；不会写入或修改酒馆的 #customCSS。退出工作台会清理 CSS 临时预览。</p>
-      <p class="cue-ve-code-warning">运行 JS 会在当前真实酒馆页面、以页面当前权限执行。只运行你自己编写或信任的代码。点“停止 JS”会移除由工作台 API 创建的样式、定时器，并尽力恢复 API 登记的属性/文字/类名；直接 DOM 改动、网络请求、存储或全局变量等副作用无法保证自动恢复，需要时请刷新酒馆页面。</p>
-      ${running ? '<p class="cue-ve-runtime-active" data-ve="js-runtime-state">JS 正在当前真实酒馆页面运行；可随时点“停止 JS”。</p>' : '<p class="cue-ve-runtime-idle" data-ve="js-runtime-state">JS 尚未运行。编辑或 AI 生成的脚本都不会自动执行。</p>'}
       ${renderCodeDraftActions()}
       <details class="cue-ve-generated-code"><summary>查看由配方和属性生成的 CSS（${savedCss.length.toLocaleString()} 字）</summary><p>这部分由“配方与属性”里的全局变量、配方和属性设置生成；你的手写 CSS 会排在它后面，适合覆盖前面的默认规则。</p><textarea rows="9" readonly spellcheck="false" data-ve="generated-css">${escapeHTML(savedCss)}</textarea><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-copy-target="[data-ve='generated-css']">复制生成的 CSS</button></details>
       <details class="cue-ve-css-tools"><summary>CSS 查找与声明插入（可选）</summary><p>在生成代码和手写 CSS 中查找选择器、属性或片段，再把一条声明插入到手写 CSS。</p><label class="cue-ve-field">查找 CSS<input type="search" data-ve-css-search value="${escapeHTML(cssSearchQuery)}" placeholder="例如：border-radius、#top-settings-holder"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="find-css-next">查找下一处</button><output data-ve="css-search-result" aria-live="polite">输入关键词后点“查找下一处”。</output><label class="cue-ve-field">要插入到哪个选择器<input type="text" data-ve-css-selector value="${escapeHTML(cssInsertSelector)}" placeholder="也可以使用当前点选区域"></label><button type="button" class="cue-ve-button cue-ve-button-secondary" data-ve-action="use-selected-selector">使用当前选中区域</button><div class="cue-ve-css-insert-fields"><label class="cue-ve-field">CSS 属性名<input type="text" data-ve-css-property value="${escapeHTML(cssInsertProperty)}" placeholder="例如：border-radius"></label><label class="cue-ve-field">属性值<input type="text" data-ve-css-value value="${escapeHTML(cssInsertValue)}" placeholder="例如：16px"></label></div><button type="button" class="cue-ve-button" data-ve-action="insert-css-declaration">插入到手写 CSS</button></details>
@@ -2343,12 +2344,12 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
   }
 
   function setCode(key, value) {
+    if (key !== 'customCss') return;
     const current = project();
     if (key === 'customCss') current.customCss = String(value || '').slice(0, MAX_CUSTOM_CSS);
-    if (key === 'customJs') current.customJs = String(value || '').slice(0, MAX_CUSTOM_JS);
     save();
     if (key === 'customCss') updatePreview();
-    setStatus(`${key === 'customCss' ? 'CSS' : 'JavaScript'} 已保存到本设备项目。`);
+    setStatus('CSS 已保存到本设备项目。');
   }
 
   function downloadFile(filename, content, type) {
@@ -2359,29 +2360,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     anchor.download = filename;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  async function startScriptPreview() {
-    const source = codeValue('customJs').trim();
-    if (!source) { setStatus('先在 JavaScript 代码页写入、导入或生成代码。', true); return; }
-    const accepted = window.confirm('这段 JavaScript 将在预览区里那份真实 SillyTavern 页面中运行（同源加载，权限与页面一致），不会作用到你正在使用的主页面。停止时只能清理工作台 API 登记的临时改动；直接 DOM、网络、存储或全局变量副作用可能需要点“重新载入预览”恢复。只运行你自己编写或信任的代码。\n\n继续运行吗？');
-    if (!accepted) return;
-    try {
-      const result = await sitePreview.runScript(source);
-      if (root) root.dataset.scriptPreview = 'true';
-      renderCode();
-      setStatus(`JavaScript 已在预览里的真实酒馆页面运行；选择器命中 ${result.matches('body')} 个 body。点“停止 JS”结束工作台登记的临时效果。`);
-    } catch (error) {
-      setStatus(`JS 在真实页面运行出错：${String(error?.message || error).slice(0, 500)}`, true);
-    }
-  }
-
-  function stopScriptPreview() {
-    sitePreview?.stopScriptPreview();
-    if (root) delete root.dataset.scriptPreview;
-    sitePreview?.refreshStyles();
-    renderCode();
-    setStatus('已停止 JS；已移除工作台 API 登记的样式和定时器，并尽力恢复登记的页面改动。无法登记的副作用可能需要刷新当前酒馆页面恢复。');
   }
 
   async function portableImageData() {
@@ -2424,7 +2402,6 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         assets: portable.assets,
         themeVars: normalizeThemeVars(current.themeVars),
         customCss: current.customCss,
-        customJs: current.customJs,
       },
     };
     downloadFile(`${safeFilename(current.name)}.stwork.json`, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
@@ -2440,28 +2417,26 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
     } catch (error) { setStatus(error?.message || 'CSS 导出失败。', true); }
   }
 
-  async function importCodeFile(file, key) {
+  async function importCodeFile(file, key = 'customCss') {
     if (!file) return;
-    const isCss = key === 'customCss';
-    const expectedExtension = isCss ? /\.css$/i : /\.js$/i;
-    const expectedMime = isCss ? /^(text\/css|application\/octet-stream)$/i : /^(text\/javascript|application\/javascript|application\/x-javascript|application\/octet-stream)$/i;
-    const limit = isCss ? MAX_CUSTOM_CSS : MAX_CUSTOM_JS;
+    if (key !== 'customCss') return;
+    const expectedExtension = /\.css$/i;
+    const expectedMime = /^(text\/css|application\/octet-stream)$/i;
     if (!expectedExtension.test(file.name || '') && !expectedMime.test(file.type || '')) {
-      setStatus(`请选择有效的 ${isCss ? 'CSS' : 'JavaScript'} 文件。`, true);
+      setStatus('请选择有效的 CSS 文件。', true);
       return;
     }
-    if (file.size > limit) {
-      setStatus(`文件超过当前项目的 ${isCss ? 'CSS' : 'JavaScript'} 保存上限。`, true);
+    if (file.size > MAX_CUSTOM_CSS) {
+      setStatus('文件超过当前项目的 CSS 保存上限。', true);
       return;
     }
     try {
       const text = await file.text();
       pendingCodeDraft = null;
-      setCode(key, text);
+      setCode('customCss', text);
       activeTab = 'code';
-      codeLanguage = isCss ? 'css' : 'js';
       renderInspector();
-      setStatus(`${isCss ? 'CSS' : 'JavaScript'} 文件已导入并保存到当前项目。`);
+      setStatus('CSS 文件已导入到工作台 CSS 代码区并保存到当前项目，中央真实预览已即时更新。');
     } catch (error) {
       setStatus(error?.message || '无法读取该代码文件。', true);
     }
@@ -2551,7 +2526,8 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       current.selectedDecorationId = '';
       current.selectedId = checkedComponents[0]?.id || '';
       current.customCss = String(incoming.customCss || '').slice(0, MAX_CUSTOM_CSS);
-      current.customJs = String(incoming.customJs || '').slice(0, MAX_CUSTOM_JS);
+      // 旧作品包可能带有 customJs；酒馆用户侧只有 CSS，这里容错忽略，不保留也不报错。
+      delete current.customJs;
       current.themeVars = normalizeThemeVars(incoming.themeVars);
       pendingSuggestion = null;
       save();
@@ -2619,7 +2595,7 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
         visiblePageAreas: visibleAreas,
         selected,
       },
-      code: { generatedCss: generateCss(), editableCss: codeValue('customCss'), editableJs: codeValue('customJs') },
+      code: { generatedCss: generateCss(), editableCss: codeValue('customCss') },
       references: searchTargets(TARGETS, prompt, 16).map((target) => ({
         label: target.label,
         selector: target.selector,
@@ -2630,18 +2606,17 @@ export function createVisualEditor({ getSettings, saveSettings, getImageAssets, 
       cheatSheet: guideCheatSheet(),
       privacy: 'Only workbench code and DOM structure/selector context are provided; do not request or infer chat message text, character dialogue, account details, or unrelated page content.',
     };
-    const systemPrompt = `你是 SillyTavern 整站美化的“老师 + 代码搭档”，面向零基础新手，用简明中文回答，并结合本次工作台操作上下文。你的任务有两种：用户想学、或不知道从哪下手时，必须“先给模板再教改”：先给一套完整可复制的 CSS 模板（每行后面用 /* 白话 */ 注释说明在干什么），再教用户改颜色、换图改第几行、去哪看效果；用户要直接改代码时，再给出完整 CSS / JS 草稿。
-user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、SillyTavern 版本、真实 DOM 选择器、selected（当前选中区域），以及 references（从本地目录检索到的候选类名，每项含 label / selector / group / source / note）和 cheatSheet（美化组成小抄）。
+    const systemPrompt = `你是 SillyTavern 整站美化的“老师 + 代码搭档”，面向零基础新手，用简明中文回答，并结合本次工作台操作上下文。SillyTavern 的用户侧自定义只有 CSS（#customCSS），没有原生的用户 JS 输入；所以你的所有代码都只能是 CSS，不要生成 JavaScript。你的任务有两种：用户想学、或不知道从哪下手时，必须“先给模板再教改”：先给一套完整可复制的 CSS 模板（每行后面用 /* 白话 */ 注释说明在干什么），再教用户改颜色、换图改第几行、去哪看效果；用户要直接改代码时，再给出完整 CSS 草稿。
+user JSON 里会提供：当前手写 CSS、配方与属性生成的 CSS、SillyTavern 版本、真实 DOM 选择器、selected（当前选中区域），以及 references（从本地目录检索到的候选类名，每项含 label / selector / group / source / note）和 cheatSheet（美化组成小抄）。
 规则：
 1. 只能引用 references、用户现有代码或 selected 里真实出现过的选择器；不确定的类名不要编造，改为教用户在真实预览里点“点选页面区域”，再点“类名发到代码区”。不要假设不存在的页面、角色，不要要求读取聊天正文。
-2. 先给模板再教改：reply 先说明改哪里（白话名 + 官方术语 + 选择器），再给教学步骤 steps（2～6 条，每条一句）。教学模板写进 template 字段：完整、可直接贴进“CSS / JS 代码”的 CSS，每行属性后带 /* 白话 */ 注释；imageLine 写“换图改第几行”（例如“3”或“第 3 行”），imageHint 写怎么换图（本地图片导入会内嵌 data:image；网络图用 https 直链，不要 blob: 或本地路径），previewWhere 写去哪看效果（例如“中央真实预览的聊天区域”）。用户说“我想把聊天背景换成一张图但不会”时，直接给背景图模板、换图步骤和预览位置。
+2. 先给模板再教改：reply 先说明改哪里（白话名 + 官方术语 + 选择器），再给教学步骤 steps（2～6 条，每条一句）。教学模板写进 template 字段：完整、可直接贴进“CSS 代码”的 CSS，每行属性后带 /* 白话 */ 注释；imageLine 写“换图改第几行”（例如“3”或“第 3 行”），imageHint 写怎么换图（本地图片导入会内嵌 data:image；网络图用 https 直链，不要 blob: 或本地路径），previewWhere 写去哪看效果（例如“中央真实预览的聊天区域”）。用户说“我想把聊天背景换成一张图但不会”时，直接给背景图模板、换图步骤和预览位置。
 3. references 最多 6 条，只放本次真正用到的参考类名，格式 [{"label":"聊天气泡","selector":".mes_text","why":"一句话为什么用它"}]；没有就给空数组。
-4. css / js 是给代码编辑器的完整替换版本，不是片段：保留用户没有要求修改的部分、保留 :root 变量定义和未提及的容器 / 选择器，不删除已有规则；CSS 不要输出注释；纯答疑不改代码时省略 css / js 或给 null。template 是教学模板，带逐行白话注释，只用于展示和追加，不会覆盖用户代码。
+4. css 是给 CSS 编辑器的完整替换版本，不是片段：保留用户没有要求修改的部分、保留 :root 变量定义和未提及的容器 / 选择器，不删除已有规则；CSS 不要输出注释；纯答疑不改代码时省略 css 或给 null。template 是教学模板，带逐行白话注释，只用于展示和追加，不会覆盖用户代码。不要返回 js 字段。
 5. 视觉必须原创：参考只用于确认类名、DOM 兼容写法和避免 bug，不得照搬任何模板的视觉设计，不复制他人代码或素材。
 6. 如果新要求和用户现有规则疑似冲突（例如同一属性两处不同值），先在 reply 里问清楚再改，不要擅自覆盖。
 7. 讲美化时要覆盖这些层次并说明各自效果：:root 全局变量（字体 / 主色 / 背景图源 / 图床前缀）、图源与裁剪（url()、background-size cover/contain/auto、background-position、background-repeat、多层背景、伪元素装饰图、蒙版压暗、opacity、mix-blend-mode）、颜色、材质面（毛玻璃 / 哑光 / 金属 / 纸张 / 霓虹 / 皮革）、纹理与质感、圆角 / 胶囊 / 圆形 / 发光描边 / 阴影层次、滚动条、隐藏元素、字体与 @font-face、边距与位移 / 旋转 / 缩放、z-index 层级。
-8. JS 只用来增强页面交互，不要自动执行、发送网络请求、改写聊天内容、访问密钥或保存数据；给出的 JS 应调用工作台预览 API api.addStyle(css)、api.setStyle(selector, property, value)、api.setAttribute(selector, name, value)、api.setText(selector, value)、api.toggleClass(selector, className, force)、api.on(selector, eventName, handler)、api.setTimeout(callback, ms)、api.setInterval(callback, ms)、api.matches(selector)。
-只返回严格 JSON：{"reply":"中文答复（可含换行）","summary":"代码草稿说明","template":"教学用完整 CSS 模板，每行带白话注释","imageLine":"换图改第几行","imageHint":"换图说明","previewWhere":"去哪看效果","css":"完整替换到 CSS 编辑器的代码，若不改 CSS 则省略或 null","js":"完整替换到 JavaScript 编辑器的代码，若不改 JS 则省略或 null","steps":["给新手的步骤"],"references":[{"label":"白话名","selector":"CSS 选择器","why":"为什么用它"}]}。不要带 Markdown 围栏，只返回 JSON。`;
+只返回严格 JSON：{"reply":"中文答复（可含换行）","summary":"代码草稿说明","template":"教学用完整 CSS 模板，每行带白话注释","imageLine":"换图改第几行","imageHint":"换图说明","previewWhere":"去哪看效果","css":"完整替换到 CSS 编辑器的代码，若不改 CSS 则省略或 null","steps":["给新手的步骤"],"references":[{"label":"白话名","selector":"CSS 选择器","why":"为什么用它"}]}。不要带 Markdown 围栏，只返回 JSON。`;
     const messages = [
       { role: 'system', content: systemPrompt },
       ...chatTurns.slice(0, -1).slice(-MAX_CHAT_TURNS).map((turn) => ({ role: turn.role, content: turn.text })),
@@ -2663,17 +2638,14 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
       if (typeof content !== 'string') throw new Error('API 回复中没有可读取的建议。');
       const draft = parseCodeDraft(content);
       if (isStale()) throw staleRequestError();
-      if (draft.hasCss || draft.hasJs) {
+      if (draft.hasCss) {
         const previous = pendingCodeDraft;
         pendingCodeDraft = {
-          hasCss: draft.hasCss || !!previous?.hasCss,
-          hasJs: draft.hasJs || !!previous?.hasJs,
-          customCss: draft.hasCss ? draft.css : previous?.customCss ?? current.customCss,
-          customJs: draft.hasJs ? draft.js : previous?.customJs ?? current.customJs,
+          hasCss: true,
+          customCss: draft.css,
           summary: draft.summary,
         };
-        codeLanguage = draft.hasCss ? 'css' : 'js';
-        setStatus('AI 许愿已写好代码草稿：CSS 已临时显示在真实酒馆页面，检查后接受或丢弃；JavaScript 需你在代码页手动运行。');
+        setStatus('AI 许愿已写好 CSS 草稿：已临时显示在真实酒馆页面，检查后接受或丢弃。');
       } else {
         setStatus('代码助手已回复；没有产生或保存代码改动。');
       }
@@ -2759,8 +2731,6 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
       if (input) { input.value = wishChip.dataset.veWish || ''; input.focus(); }
       return;
     }
-    const codeTab = event.target.closest('[data-ve-code-tab]');
-    if (codeTab) { codeLanguage = codeTab.dataset.veCodeTab === 'js' ? 'js' : 'css'; codeSearchOffset = 0; renderCode(); return; }
     const tabButton = event.target.closest('[data-ve-tab]');
     if (tabButton) { activeTab = tabButton.dataset.veTab; renderInspector(); return; }
     const mobileViewButton = event.target.closest('[data-ve-mobile-view]');
@@ -2844,8 +2814,6 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
     if (action === 'select-decoration') return selectDecoration(button.dataset.veId);
     if (action === 'remove-decoration') return removeDecoration(button.dataset.veId);
     if (action === 'move-decoration') return moveDecoration(button.dataset.veId, button.dataset.direction);
-    if (action === 'preview-js') return void startScriptPreview();
-    if (action === 'stop-preview-js') return stopScriptPreview();
     if (action === 'save-code') { save(); setStatus('当前代码已保存到本设备的本地作品。'); return; }
     if (action === 'refresh-code-preview') { updatePreview(); setStatus('CSS 已重新应用到当前真实酒馆页面临时预览；退出后会清理。'); return; }
     if (action === 'find-code-next') return findNextCodeMatch();
@@ -2874,12 +2842,7 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
     if (action === 'discard-suggestion') return discardSuggestion();
     if (action === 'import-project') { root.querySelector('[data-ve="import-file"]').click(); return; }
     if (action === 'import-css') { root.querySelector('[data-ve="import-css-file"]').click(); return; }
-    if (action === 'import-js') { root.querySelector('[data-ve="import-js-file"]').click(); return; }
     if (action === 'download-css') return void exportCss();
-    if (action === 'download-js') {
-      if (pendingCodeDraft?.hasJs) { setStatus('还有未接受的 AI JavaScript 草稿；先检查并“接受并保存”，或丢弃草稿后再导出。', true); return; }
-      downloadFile(`${safeFilename(project().name)}.js`, codeValue('customJs'), 'text/javascript;charset=utf-8'); setStatus('JavaScript 文件已导出到本地。'); return;
-    }
     if (action === 'find-css-next') return findNextCssMatch();
     if (action === 'use-selected-selector') return useSelectedSelectorForInsert();
     if (action === 'insert-css-declaration') return insertCssDeclarationFromTool();
@@ -2968,7 +2931,6 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
     const file = event.target.files?.[0];
     event.target.value = '';
     if (event.target.matches('[data-ve="import-css-file"]')) { await importCodeFile(file, 'customCss'); return; }
-    if (event.target.matches('[data-ve="import-js-file"]')) { await importCodeFile(file, 'customJs'); return; }
     if (event.target.matches('[data-ve="decoration-file"]')) { await addDecorationFromFile(file); return; }
     await importProject(file);
   }
@@ -2987,7 +2949,6 @@ user JSON 里会提供：当前手写 CSS / JS、配方与属性生成的 CSS、
     root.querySelector('[data-ve="import-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="decoration-file"]').addEventListener('change', handleFileChange);
     root.querySelector('[data-ve="import-css-file"]').addEventListener('change', handleFileChange);
-    root.querySelector('[data-ve="import-js-file"]').addEventListener('change', handleFileChange);
     const workspace = root.querySelector('.cue-ve-workspace');
     root._veWorkspaceHandler = handleWorkspaceScroll;
     workspace.addEventListener('scroll', handleWorkspaceScroll, { passive: true });

@@ -966,8 +966,8 @@
 .cue-ve-component-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 0.3rem; align-items: stretch; padding: 0.25rem; border: 1px solid #e0e5ec; border-radius: 8px; }
 .cue-ve-component-row.is-selected { border-color: #72a7de; background: #f0f6fd; box-shadow: inset 3px 0 #4b86c6; }
 .cue-ve-component-select { display: grid; gap: 0.15rem; min-width: 0; padding: 0.35rem; text-align: left; color: var(--ve-ink); background: transparent; border: 0; }
-.cue-ve-component-select strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; }
-.cue-ve-component-select small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ve-muted); font-size: 0.7rem; }
+.cue-ve-component-select strong { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; font-size: 0.82rem; line-height: 1.35; }
+.cue-ve-component-select small { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; color: var(--ve-muted); font-size: 0.7rem; line-height: 1.45; }
 .cue-ve-remove { align-self: center; min-height: 30px; color: #8c4040; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 1.2rem; }
 .cue-ve-remove:hover { background: #fff0f0; border-color: #f0cccc; }
 .cue-ve-catalog { border-top: 1px solid var(--ve-line); }
@@ -980,12 +980,13 @@
 .cue-ve-target-group > summary span { color: #7c8797; font-size: 0.7rem; font-weight: 400; }
 .cue-ve-target-group-items { display: grid; gap: 0.26rem; padding: 0 0 0.5rem; }
 .cue-ve-target-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 0.3rem; }
-.cue-ve-target-add { display: grid; gap: 0.15rem; min-width: 0; padding: 0.42rem 0.48rem; text-align: left; color: #303b4a; background: #f8f9fb; border: 1px solid #e6e9ef; border-radius: 7px; }
+.cue-ve-target-add { display: grid; gap: 0.2rem; min-width: 0; padding: 0.42rem 0.48rem; text-align: left; color: #303b4a !important; background: #f8f9fb !important; border: 1px solid #e6e9ef; border-radius: 7px; }
 .cue-ve-target-add:hover:not(:disabled) { background: #edf5fd; border-color: #a9c8e8; }
 .cue-ve-target-add:disabled { color: #9099a7; background: #f4f5f7; cursor: default; }
 .cue-ve-target-add strong { color: #2b3849; font-size: 0.78rem; font-weight: 650; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
 .cue-ve-target-add small { color: var(--ve-muted); font-size: 0.66rem; line-height: 1.3; white-space: normal; }
-.cue-ve-target-add code { display: block; overflow: hidden; color: #4a6283; font-size: 0.63rem; text-overflow: ellipsis; white-space: nowrap; }
+.cue-ve-target-add code,
+.cue-ve-app .cue-ve-target-add code { display: block; max-width: 100%; overflow: visible; padding: 0.16rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; box-shadow: none !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.66rem !important; font-weight: 650; line-height: 1.45; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-target-info-button { align-self: stretch; min-width: 48px; padding: 0.3rem 0.5rem; color: #1f4a7c; background: #eaf3fd; border: 1px solid #a9c8e8; border-radius: 7px; font: inherit; font-size: 0.7rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .cue-ve-target-info-button:hover, .cue-ve-target-info-button:focus-visible { background: #d8e9fb; }
 .cue-ve-help { margin: 0.55rem 0; color: var(--ve-muted); font-size: 0.7rem; line-height: 1.45; }
@@ -1011,9 +1012,24 @@
 .cue-ve-live-loading[hidden] { display: none; }
 .cue-ve-live-loading strong { font-size: 0.92rem; }
 .cue-ve-live-loading small { max-width: 30rem; margin: 0 auto; color: #a9bbd0; font-size: 0.7rem; line-height: 1.55; }
-.cue-ve-live-dock { position: absolute; right: 0.6rem; bottom: 0.6rem; z-index: 6; display: grid; gap: 0.45rem; width: min(430px, calc(100% - 1.2rem)); max-height: calc(100% - 1.2rem); overflow: auto; padding: 0.65rem; color: #eef3fa; background: rgba(20, 27, 37, 0.96); border: 1px solid #5c6f88; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); font-size: 0.72rem; line-height: 1.45; }
+.cue-ve-live-dock { position: absolute; right: 0.6rem; bottom: 0.6rem; z-index: 6; display: grid; gap: 0.45rem; width: min(430px, calc(100% - 1.2rem)); max-height: calc(100% - 1.2rem); overflow: auto; padding: 0.65rem; color: #eef3fa; background: rgba(20, 27, 37, 0.96); border: 1px solid #5c6f88; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); font-size: 0.72rem; line-height: 1.45; transition: transform 0.16s ease, left 0.16s ease, right 0.16s ease, width 0.16s ease; }
 .cue-ve-live-dock[hidden] { display: none; }
-.cue-ve-live-dock-top { display: flex; align-items: center; gap: 0.45rem; }
+.cue-ve-live-dock.is-dragging { transition: none; cursor: grabbing; opacity: 0.94; }
+.cue-ve-live-dock.is-docked-left { left: 0.4rem; right: auto; }
+.cue-ve-live-dock.is-docked-right { right: 0.4rem; left: auto; }
+.cue-ve-live-dock.is-collapsed { width: auto; max-width: calc(100% - 1.2rem); padding: 0.38rem 0.5rem; overflow: visible; }
+.cue-ve-live-dock.is-collapsed.is-docked-left,
+.cue-ve-live-dock.is-collapsed.is-docked-right { padding: 0; border-radius: 12px; }
+.cue-ve-live-edge-handle { display: none !important; min-width: 42px !important; min-height: 82px !important; padding: 0.5rem 0.3rem !important; color: #eef3fa !important; background: rgba(20, 27, 37, 0.94) !important; border: 1px solid #6e839d !important; border-radius: 12px !important; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35) !important; font-size: 0.68rem !important; font-weight: 700 !important; letter-spacing: 0.08em; writing-mode: vertical-rl; cursor: pointer; touch-action: manipulation; }
+.cue-ve-live-dock.is-collapsed.is-docked-left .cue-ve-live-edge-handle,
+.cue-ve-live-dock.is-collapsed.is-docked-right .cue-ve-live-edge-handle { display: flex !important; align-items: center; justify-content: center; }
+.cue-ve-live-dock.is-collapsed.is-docked-left .cue-ve-live-dock-top,
+.cue-ve-live-dock.is-collapsed.is-docked-right .cue-ve-live-dock-top { display: none; }
+.cue-ve-live-dock.is-collapsed.is-docked-left .cue-ve-live-dock-body,
+.cue-ve-live-dock.is-collapsed.is-docked-right .cue-ve-live-dock-body { display: none; }
+.cue-ve-live-dock-top { display: flex; align-items: center; gap: 0.45rem; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.cue-ve-live-dock.is-dragging .cue-ve-live-dock-top { cursor: grabbing; }
+.cue-ve-live-dock-grip { flex: none !important; color: #8ea4be !important; font-size: 0.78rem !important; line-height: 1; letter-spacing: -0.12em; }
 .cue-ve-live-dock-top strong { flex: 1; min-width: 0; font-size: 0.78rem; }
 .cue-ve-live-dock-top span { flex: none; color: #b9c9dc; font-size: 0.65rem; white-space: nowrap; }
 .cue-ve-live-dock-body { display: grid; gap: 0.45rem; }
@@ -1042,7 +1058,8 @@
 .cue-ve-live-selection[hidden] { display: none; }
 .cue-ve-live-selection-title { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; }
 .cue-ve-live-selection-title small { color: #b9c9dc; font-weight: 400; }
-.cue-ve-live-selection code { color: #d7e3f0; font-size: 0.62rem; overflow-wrap: anywhere; }
+.cue-ve-live-selection code,
+.cue-ve-app .cue-ve-live-selection code { display: block; max-width: 100%; padding: 0.16rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.66rem !important; font-weight: 650; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-live-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.25rem; }
 .cue-ve-live-nav button { min-height: 36px; padding: 0.22rem 0.2rem; font-size: 0.64rem; }
 .cue-ve-live-send { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0.25rem; }
@@ -1066,6 +1083,11 @@
   .cue-ve-live-dock { right: 0.4rem; bottom: 0.4rem; width: calc(100% - 0.8rem); max-height: 62%; padding: 0.5rem; border-radius: 10px; }
   .cue-ve-live-dock-actions { grid-template-columns: 1fr 1fr; }
   .cue-ve-live-dock-top strong { font-size: 0.72rem; }
+  .cue-ve-live-dock.is-collapsed { width: auto; max-width: calc(100% - 0.8rem); padding: 0.34rem 0.45rem; }
+  .cue-ve-live-dock.is-collapsed.is-docked-left,
+  .cue-ve-live-dock.is-collapsed.is-docked-right { padding: 0; }
+  .cue-ve-live-dock-grip { font-size: 0.72rem !important; }
+  .cue-ve-live-edge-handle { min-width: 40px !important; min-height: 74px !important; font-size: 0.64rem !important; }
   .cue-ve-live-quick { left: 0.35rem; bottom: 0.35rem; padding: 0.25rem 0.3rem; }
   .cue-ve-live-quick span { display: none; }
 }
@@ -1477,7 +1499,8 @@
 .cue-ve-info-plain { color: #1f2c3d; font-size: 0.9rem; font-weight: 650; line-height: 1.55; }
 .cue-ve-info-official { color: #44566c; font-size: 0.76rem; }
 .cue-ve-info-selector { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
-.cue-ve-info-selector code { flex: 1 1 12rem; min-width: 0; padding: 0.3rem 0.45rem; background: #fff; border: 1px solid #c9d8ea; border-radius: 7px; font-size: 0.74rem; }
+.cue-ve-info-selector code,
+.cue-ve-app .cue-ve-info-selector code { flex: 1 1 12rem; min-width: 0; padding: 0.3rem 0.45rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 7px !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.74rem !important; font-weight: 650; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-info-selector button { flex: none; min-height: 36px; }
 .cue-ve-info-live { padding: 0.35rem 0.45rem; color: #2b4d72; background: #e8f2fc; border-radius: 7px; font-size: 0.75rem; }
 .cue-ve-info-tip { padding: 0.45rem 0.55rem; color: #4d3f1d; background: #fdf6e3; border: 1px solid #ecd9a4; border-radius: 8px; font-size: 0.76rem; }
@@ -1492,7 +1515,8 @@
 .cue-ve-ref-list { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
 .cue-ve-ref { display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden; border: 1px solid #b9d0e9; border-radius: 8px; background: #f3f8fe; }
 .cue-ve-ref > button:first-child { min-width: 0; padding: 0.3rem 0.45rem; color: #1f4a7c; background: transparent; border: 0; font: inherit; cursor: pointer; text-align: left; }
-.cue-ve-ref > button:first-child code { padding: 0; background: transparent; color: inherit; font-size: 0.71rem; }
+.cue-ve-ref > button:first-child code,
+.cue-ve-app .cue-ve-ref > button:first-child code { display: inline-block; max-width: 100%; padding: 0.12rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; box-shadow: none !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.71rem !important; font-weight: 650; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-ref > button:first-child:hover { background: #e1effc; }
 .cue-ve-ref-info, .cue-ve-ref-send { flex: none; min-height: 34px; padding: 0.25rem 0.5rem; color: #24507f; background: #fff; border: 0; border-left: 1px solid #c6d8ec; font: inherit; font-size: 0.69rem; font-weight: 700; cursor: pointer; }
 .cue-ve-ref-info:hover, .cue-ve-ref-send:hover { background: #e1effc; }
@@ -1521,7 +1545,8 @@
 .cue-ve-recent-pick { display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden; background: #fff; border: 1px solid #b9d0e9; border-radius: 8px; }
 .cue-ve-recent-pick > button:first-child { display: grid; gap: 0.05rem; min-width: 0; padding: 0.3rem 0.45rem; text-align: left; color: #23384f; background: transparent; border: 0; font: inherit; cursor: pointer; }
 .cue-ve-recent-pick > button:first-child strong { font-size: 0.71rem; }
-.cue-ve-recent-pick > button:first-child code { padding: 0; background: transparent; color: #4a6283; font-size: 0.65rem; overflow-wrap: anywhere; }
+.cue-ve-recent-pick > button:first-child code,
+.cue-ve-app .cue-ve-recent-pick > button:first-child code { display: inline-block; max-width: 100%; padding: 0.12rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; box-shadow: none !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.65rem !important; font-weight: 650; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-recent-pick > button:first-child:hover { background: #eaf3fd; }
 .cue-ve-recent-pick > button:last-child { flex: none; min-height: 34px; padding: 0.25rem 0.5rem; color: #24507f; background: #f3f8fe; border: 0; border-left: 1px solid #c6d8ec; font: inherit; font-size: 0.68rem; font-weight: 700; cursor: pointer; }
 .cue-ve-recent-pick > button:last-child:hover { background: #e1effc; }
@@ -1558,7 +1583,8 @@
 .cue-ve-chat-refs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
 .cue-ve-chat-ref { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; overflow: hidden; background: #fff; border: 1px solid #b9d0e9; border-radius: 8px; }
 .cue-ve-chat-ref > button:first-child { min-width: 0; padding: 0.26rem 0.45rem; color: #1f4a7c; background: #f3f8fe; border: 0; font: inherit; cursor: pointer; text-align: left; }
-.cue-ve-chat-ref > button:first-child code { padding: 0; background: transparent; color: inherit; font-size: 0.69rem; overflow-wrap: anywhere; }
+.cue-ve-chat-ref > button:first-child code,
+.cue-ve-app .cue-ve-chat-ref > button:first-child code { display: inline-block; max-width: 100%; padding: 0.12rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; box-shadow: none !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important; font-size: 0.69rem !important; font-weight: 650; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-chat-ref > button:first-child:hover { background: #e1effc; }
 .cue-ve-chat-ref > small { flex: 1 1 100%; padding: 0.15rem 0.45rem 0.25rem; color: #5c6e83; font-size: 0.66rem; line-height: 1.4; overflow-wrap: anywhere; }
 .cue-ve-chat-ref .cue-ve-ref-info, .cue-ve-chat-ref .cue-ve-ref-send { min-height: 32px; font-size: 0.67rem; }
@@ -1662,7 +1688,7 @@
 .cue-ve-word-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.15rem 0.45rem; align-items: baseline; padding: 0.4rem 0.5rem; background: #f7faff; border: 1px solid #d9e6f4; border-radius: 8px; }
 .cue-ve-word-row.is-guessed { background: #fff9ec; border-color: #f0d9a6; }
 .cue-ve-word-row code,
-.cue-ve-app .cue-ve-word-row code { padding: 0.1rem 0.35rem !important; color: #12304f !important; background: #e7f1fc !important; border: 1px solid #c4d8ee !important; border-radius: 5px !important; font-size: 0.7rem !important; font-weight: 700; }
+.cue-ve-app .cue-ve-word-row code { padding: 0.1rem 0.35rem !important; color: #0f2c4a !important; background: #ffffff !important; border: 1px solid #c6d6e8 !important; border-radius: 5px !important; font-size: 0.7rem !important; font-weight: 700; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .cue-ve-word-row strong { color: #213b57; font-size: 0.76rem; line-height: 1.4; overflow-wrap: anywhere; }
 .cue-ve-word-row small { grid-column: 1 / -1; color: #64748a; font-size: 0.67rem; line-height: 1.45; overflow-wrap: anywhere; }
 .cue-ve-info-selector .cue-ve-button { min-height: 34px; }
