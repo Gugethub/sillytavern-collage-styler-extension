@@ -1,4 +1,5 @@
 import { buildTargetIndex, candidateTargetsForPath, estimateSpecificity } from './style-system.js';
+import { copyTextToClipboard } from './beauty-guide.js';
 
 const PREVIEW_STYLE_ID = 'cue-collage-visual-live-preview-style';
 const OUTLINE_ID = 'cue-ve-live-pick-outline';
@@ -108,7 +109,7 @@ function previewUrl() {
  * iframe 里的顶栏、侧栏、抽屉、弹窗、页面切换都是酒馆原生行为；工作台的 CSS 只注入 iframe 内，
  * 点选、覆盖测量与 JavaScript 预览也都在 iframe 里进行，不修改主页面和它的 #customCSS。
  */
-export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onCoverage, onStatus, onReturn, onFrameSwipe } = {}) {
+export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onCoverage, onStatus, onReturn, onFrameSwipe } = {}) {
   let container = null;
   let frame = null;
   let active = false;
@@ -117,6 +118,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   let ready = false;
   let lostPreview = false;
   let collapsed = false;
+  let quickOpen = false;
   let frameTouchStart = null;
   let loadToken = 0;
   let readyTimer = 0;
@@ -239,8 +241,11 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
         <small>预览区加载的就是你正在使用的酒馆本身，通常需要 3～6 秒。加载好后可以像平常一样点顶栏图标打开角色、世界书、扩展、设置等页面，美化样式会直接在这些真实页面上预览。</small>
       </div>
       <div class="cue-ve-live-quick" data-live="quick" role="group" aria-label="预览快捷操作">
-        <span data-live="quick-viewport">桌面 1365×900</span>
-        <button type="button" data-live-action="reload">重新载入预览</button>
+        <div class="cue-ve-live-quick-panel" data-live="quick-panel" hidden>
+          <span data-live="quick-viewport">桌面 1365×900</span>
+          <button type="button" data-live-action="reload">重新载入预览</button>
+        </div>
+        <button type="button" class="cue-ve-live-quick-toggle" data-live-action="toggle-quick" aria-expanded="false" aria-label="展开预览工具（重新载入预览）">预览工具</button>
       </div>
       <div class="cue-ve-live-dock" data-live="dock" role="region" aria-label="真实酒馆预览控件" hidden>
         <div class="cue-ve-live-dock-top">
@@ -264,6 +269,10 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
               <button type="button" data-live-navigate="previous">前一个同层</button>
               <button type="button" data-live-navigate="next">后一个同层</button>
               <button type="button" class="cue-ve-live-primary" data-live-use-current>就选此处</button>
+            </div>
+            <div class="cue-ve-live-send" aria-label="把选中的类名送到代码区">
+              <button type="button" class="cue-ve-live-primary" data-live-send-code>类名发到代码区</button>
+              <button type="button" data-live-copy-selector>复制选择器</button>
             </div>
             <div class="cue-ve-live-choices" data-live="choices" aria-label="这个位置对应的整理区域"></div>
           </section>
@@ -337,6 +346,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     ready = false;
     lostPreview = true;
     collapsed = false;
+    quickOpen = true;
     frameTouchStart = null;
     window.clearInterval(readyTimer);
     readyTimer = 0;
@@ -513,6 +523,13 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     dock.classList.toggle('is-collapsed', collapsed && !picking && !pickedElement);
     const quick = dockPart('quick');
     if (quick) quick.hidden = show;
+    const quickPanel = dockPart('quick-panel');
+    if (quickPanel) quickPanel.hidden = !quickOpen;
+    const quickToggle = container?.querySelector('[data-live-action="toggle-quick"]');
+    if (quickToggle) {
+      quickToggle.setAttribute('aria-expanded', String(quickOpen));
+      quickToggle.textContent = quickOpen ? '收起预览工具' : '预览工具';
+    }
     const returnButton = dock.querySelector('[data-live-action="return"]');
     if (returnButton) returnButton.hidden = inlineMode;
     const collapseButton = dock.querySelector('[data-live-action="collapse"]');
@@ -676,6 +693,24 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     });
   }
 
+  function selectionPayload(element) {
+    const win = element.ownerDocument.defaultView;
+    const direct = currentCandidates.find((candidate) => candidate.element === element);
+    const scope = messageScopeFor(element, win);
+    return {
+      selector: direct?.target.selector || uniqueSelector(element, win),
+      liveSelector: uniqueSelector(element, win),
+      targetId: direct?.target.id || '',
+      targetLabel: direct?.target.label || '',
+      nodeLabel: elementLabel(element),
+      classes: [...(element.classList || [])].slice(0, 16),
+      elementId: element.id || '',
+      tag: String(element.tagName || '').toLowerCase(),
+      sameRoleSelector: scope.selector,
+      sameRoleLabel: scope.label,
+    };
+  }
+
   function setPicking(value, { preserveSelection = false } = {}) {
     picking = !!value;
     if (!preserveSelection) {
@@ -735,6 +770,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     if (!frame) return;
     ready = false;
     lostPreview = false;
+    quickOpen = false;
     container?.classList.remove('is-lost');
     showLoading(true, '正在重新载入真实 SillyTavern 页面…');
     let reloaded = false;
@@ -757,6 +793,23 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   function handleDockClick(event) {
     const candidate = event.target.closest('[data-candidate-index]');
     if (candidate) { chooseCandidate(Number(candidate.dataset.candidateIndex)); return; }
+    const sendButton = event.target.closest('[data-live-send-code]');
+    if (sendButton) {
+      if (!pickedElement) return;
+      if (typeof onSendToCode === 'function') onSendToCode(selectionPayload(pickedElement));
+      return;
+    }
+    const copySelectorButton = event.target.closest('[data-live-copy-selector]');
+    if (copySelectorButton) {
+      if (!pickedElement) return;
+      const payload = selectionPayload(pickedElement);
+      void copyTextToClipboard(payload.selector).then((copied) => {
+        copySelectorButton.textContent = copied ? '已复制' : '复制失败';
+        window.setTimeout(() => { copySelectorButton.textContent = '复制选择器'; }, 1500);
+        if (typeof onStatus === 'function') onStatus(copied ? `已复制选择器：${payload.selector}` : '复制失败；请长按面板里的选择器手动复制。');
+      });
+      return;
+    }
     const navButton = event.target.closest('[data-live-navigate], [data-live-use-current]');
     if (navButton) {
       if (navButton.hasAttribute('data-live-use-current')) chooseCurrentElement();
@@ -769,7 +822,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     if (action === 'return') returnToWorkbench();
     else if (action === 'pick') setPicking(!picking);
     else if (action === 'refresh') refreshCoverage();
-    else if (action === 'reload') reloadFrame();
+    else if (action === 'reload') { reloadFrame(); syncDockVisibility(); }
+    else if (action === 'toggle-quick') { quickOpen = !quickOpen; syncDockVisibility(); }
     else if (action === 'collapse') { collapsed = !collapsed; syncDockVisibility(); }
   }
 
@@ -777,6 +831,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     const root = rootElement();
     if (!root) return;
     inlineMode = mode !== 'fullscreen';
+    quickOpen = false;
     root.dataset.focusPreview = inlineMode ? 'false' : 'true';
     const firstOpen = !active;
     if (firstOpen) {
@@ -805,6 +860,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     picking = false;
     inlineMode = true;
     collapsed = false;
+    quickOpen = false;
     hovered = null;
     pickedElement = null;
     currentCandidates = [];
@@ -948,6 +1004,18 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     return read(previewDocument()) || read(document);
   }
 
+  function countMatches(selector) {
+    const doc = previewDocument();
+    const win = previewWindow();
+    if (!doc || !win || !ready) return null;
+    try {
+      const elements = [...doc.querySelectorAll(String(selector || ''))];
+      return { total: elements.length, visible: elements.filter((element) => isVisibleInViewport(element, win)).length };
+    } catch {
+      return { total: 0, visible: 0, error: true };
+    }
+  }
+
   return {
     open,
     close,
@@ -961,6 +1029,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     endPicking,
     reload: reloadFrame,
     hostVersion,
+    countMatches,
     getDocument: () => (ready ? previewDocument() : null),
     getWindow: () => (ready ? previewWindow() : null),
     getViewport: logicalViewport,
