@@ -280,20 +280,20 @@ const CATEGORY_PITFALLS = {
 };
 
 const DEFAULT_PITFALLS = ['颜色对比度太低会看不清字。', '写死宽度会在手机上溢出，尽量用 max-width: 100%。', '用 display: none 隐藏按钮会导致点不到，先考虑改颜色或透明度。', '图片地址用 blob: 或本地路径，换设备会失效。'];
-// 每个类别补一句“哪些属性能写在这里、哪些要写到父级”，避免新手把整条消息的气泡写到正文文字上。
+// 每个类别补一句“哪些属性能写在这里、哪些要另写一条外层规则”，避免新手把整条消息的气泡写到正文文字上。
 const SCOPE_NOTES = {
   page: '先确认当前选中的是页面还是独立的全屏层；它们可以分别设置底色和文字，聊天背景图通常在 #bg1。',
   background: '这里通常是底图或背景层；要改聊天容器的半透明底，可另看 #sheld 或 #chat，具体效果先在预览确认。',
-  bubble: '规则作用在匹配的这一层：.mes 是消息外层，.mes_block 是内容区，.mes_text 是正文。正文的父级 .mes 或 .mes_block 可用于消息外层或内容区底色；正文样式可试 .mes_text。头像和按钮要分别检查对应子元素。',
+  bubble: '规则作用在匹配的这一层：.mes 是消息外层，.mes_block 是内容区，.mes_text 是正文。要改消息外层或内容区底色，请另写一条 .mes 或 .mes_block 规则，不要塞进 .mes_text 的括号里；父子关系写在选择器里（例如 .mes .mes_text）。头像和按钮要分别检查对应子元素。',
   text: '字号、颜色和行高用于文字，部分属性可能被子元素自己的规则覆盖；背景、圆角和投影会画在匹配元素的盒子上，不会自动变成整条消息的外框。',
   avatar: '圆头像、描边、发光、object-fit 要写到 .avatar img；头像外框的位置、大小、外框底色写到 .avatar 容器。',
   topbar: '顶栏背景和高度写到 #top-bar；单个图标的颜色写到 .drawer-icon 或对应图标，抽屉面板内容写到 .drawer-content。',
   panel: '面板底色、边框、圆角写在这里；面板里面的卡片、按钮、输入框要分别写到子元素。',
   popup: '弹窗最外层底色/圆角/投影写在这里；标题栏、内容区、确认取消按钮要写到 .popup-header、.popup-content、.popup-button-ok 等子元素。',
   input: '输入框本体写在这里；整条输入栏的外框、左右按钮区要写到 #send_form、#leftSendForm、#rightSendForm。',
-  button: '按钮本体的底色/圆角/文字颜色写在这里；整排按钮的位置和间距要写到父级容器（例如 .mes_buttons、.qr--buttons）。',
+  button: '按钮本体的底色/圆角/文字颜色写在这里；整排按钮的位置和间距要另写一条外层规则（例如 .mes_buttons、.qr--buttons），父子关系用选择器表达，不是把子规则放进父规则括号。',
   qr: '快捷回复按钮本体写在这里；整排排列、换行和间距要写到 .qr--buttons。',
-  media: '图片/附件的圆角、边框、投影写在这里；外框留白和位置写到 .mes_img_container、.mes_file_container 等父容器。',
+  media: '图片/附件的圆角、边框、投影写在这里；外框留白和位置要另写一条外层规则到 .mes_img_container、.mes_file_container 等容器。',
   scrollbar: '只对 Chrome / Edge / 手机 WebView 的 ::-webkit-scrollbar 生效；Firefox 要另写 scrollbar-width 和 scrollbar-color。',
   mobile: '只在手机宽度下出现；桌面预览看不到变化，要把预览切到“手机”再改。',
   control: '通用控件类会一次命中很多输入框/按钮；先确认影响范围，再改颜色和圆角。',
@@ -535,7 +535,7 @@ const CARD_DEFS = [
   [['#chat .mes[is_user="true"]'], '用户发出的消息', '你自己发的消息（标记 is_user="true"）。', '聊天区里靠右或带你自己头像的那几条。', 'bubble'],
   [['#chat .mes[is_user="false"]'], '角色发出的消息', '角色/系统发出的消息（标记 is_user="false"）。', '聊天区里带角色头像的那几条。', 'bubble'],
   [['#chat .mes .mes_block'], '消息内容区块', '一条消息里除了头像之外的内容区，做气泡背景用它更干净。', '每条消息头像旁边的那块内容。', 'bubble'],
-  [['.mes_text', '#chat .mes .mes_text'], '消息正文文字', '每条消息里“文字本身”这一层（角色说的话、旁白都在这里）。它只负责正文的字：字色、字号、行高、字体、文字阴影写在这里；整条消息的底色、圆角、外投影要写到父级 .mes 或 .mes_block，头像要写到 .mesAvatarWrapper / .avatar，按钮要写到 .mes_buttons。', '聊天区每条消息的文字正文区域（不是整条气泡）。', 'bubble'],
+  [['.mes_text', '#chat .mes .mes_text'], '消息正文文字', '每条消息里“文字本身”这一层（角色说的话、旁白都在这里）。它只负责正文的字：字色、字号、行高、字体、文字阴影写在这里；整条消息的底色、圆角、外投影要另写一条外层规则到 .mes 或 .mes_block，头像要另写到 .mesAvatarWrapper / .avatar，按钮要另写到 .mes_buttons。', '聊天区每条消息的文字正文区域（不是整条气泡）。', 'bubble'],
   [['#chat .mes .ch_name'], '消息发送者名字', '每条消息上方的角色名或你的名字。', '消息正文上方、头像旁边。', 'text', [
     ['color', '#f4e3b2', '名字颜色'],
     ['font-family', '"Noto Serif SC", serif', '名字字体'],

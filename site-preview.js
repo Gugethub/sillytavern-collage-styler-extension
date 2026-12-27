@@ -1,5 +1,5 @@
 import { buildTargetIndex, candidateTargetsForPath, estimateSpecificity } from './style-system.js';
-import { copyTextToClipboard } from './beauty-guide.js';
+import { copyTextToClipboard, searchTargets } from './beauty-guide.js';
 
 const PREVIEW_STYLE_ID = 'cue-collage-visual-live-preview-style';
 const OUTLINE_ID = 'cue-ve-live-pick-outline';
@@ -110,7 +110,7 @@ function previewUrl() {
  * iframe 里的顶栏、侧栏、抽屉、弹窗、页面切换都是酒馆原生行为；工作台的 CSS 只注入 iframe 内，
  * 点选、覆盖测量与 CSS 预览也都在 iframe 里进行，不修改主页面和它的 #customCSS。
  */
-export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onCoverage, onStatus, onReturn, onFrameSwipe, onHighlight } = {}) {
+export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getLayout, onChooseTarget, onSendToCode, onAskAi, onCoverage, onStatus, onReturn, onFrameSwipe, onHighlight } = {}) {
   let container = null;
   let frame = null;
   let active = false;
@@ -135,6 +135,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   let cachedTargetIndex = null;
   let stageObserver = null;
   let highlightState = null;
+  let currentSearchResults = [];
   const frameListeners = [];
   const mainListeners = [];
   const coverage = new Map();
@@ -259,6 +260,14 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
         </div>
         <div class="cue-ve-live-dock-body">
           <p class="cue-ve-live-dock-note" data-live="note">预览里可以像平常一样切换酒馆页面。点“点选页面区域”后，再点预览里要编辑的真实元素。</p>
+          <div class="cue-ve-live-search" role="search">
+            <label for="cue-ve-live-search-input">在预览里找位置：名称、类名或序号</label>
+            <div class="cue-ve-live-search-row">
+              <input id="cue-ve-live-search-input" type="search" data-live="preview-search" placeholder="例如：聊天气泡、.mes_text、#123" autocomplete="off">
+              <button type="button" data-live-action="preview-search">查找</button>
+            </div>
+            <div class="cue-ve-live-search-results" data-live="preview-search-results" aria-live="polite"></div>
+          </div>
           <div class="cue-ve-live-dock-actions">
             <button type="button" class="cue-ve-live-primary" data-live-action="return" hidden>返回工作台</button>
             <button type="button" data-live-action="pick" aria-pressed="false">点选页面区域</button>
@@ -277,6 +286,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
             <div class="cue-ve-live-send" aria-label="把选中的类名送到代码区">
               <button type="button" class="cue-ve-live-primary" data-live-send-code>类名发到代码区</button>
               <button type="button" data-live-copy-selector>复制选择器</button>
+              <button type="button" data-live-ask-ai>问 AI 这个位置</button>
             </div>
             <div class="cue-ve-live-choices" data-live="choices" aria-label="这个位置对应的整理区域"></div>
           </section>
@@ -287,6 +297,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     frame = container.querySelector('iframe');
     frame.addEventListener('load', handleFrameLoad);
     container.addEventListener('click', handleDockClick);
+    container.addEventListener('keydown', handleDockKeydown);
     container.addEventListener('pointerdown', handleDockPointerDown);
     if (typeof ResizeObserver === 'function') {
       stageObserver?.disconnect();
@@ -887,13 +898,14 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     dockedSide = '';
     const win = element.ownerDocument.defaultView;
     currentCandidates = candidatesFor(element).slice(0, 12);
+    const directTarget = currentCandidates.find((candidate) => candidate.element === element)?.target || null;
     showOutline(element);
     const panel = dockPart('selection');
     if (!panel) return;
     panel.hidden = false;
     const label = dockPart('selected-label');
     const path = dockPart('selected-path');
-    if (label) label.textContent = `已选：${elementLabel(element)}`;
+    if (label) label.textContent = `已选：${directTarget ? `${directTarget.serialLabel || ''} ${directTarget.label}`.trim() : `未收录 · ${elementLabel(element)}`}`;
     if (path) path.textContent = uniqueSelector(element, win);
     const doc = element.ownerDocument;
     const parentButton = container.querySelector('[data-live-navigate="parent"]');
@@ -916,7 +928,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
         button.className = 'cue-ve-live-choice';
         button.dataset.candidateIndex = String(index);
         const name = document.createElement('span');
-        name.textContent = candidate.target.label;
+        const serial = candidate.target.serialLabel || '';
+        name.textContent = `${serial} ${candidate.target.label}`.trim();
         const selector = document.createElement('small');
         selector.textContent = candidate.target.selector;
         selector.title = candidate.target.selector;
@@ -925,7 +938,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       });
     }
     const note = dockPart('note');
-    if (note) note.textContent = '可选“就选此处”直接美化当前节点，或选择目录项；也能切到父级、前后同层，找到真正要改的那一层。';
+    if (note) note.textContent = '已选位置带有序号；可选“就选此处”，或点下面的目录项、切到父级/前后同层。序号只用来找位置，不会写进 CSS。';
     syncDockVisibility();
   }
 
@@ -976,6 +989,8 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       liveSelector: uniqueSelector(element, win),
       targetId: direct?.target.id || '',
       targetLabel: direct?.target.label || '',
+      serial: direct?.target.serial || 0,
+      serialLabel: direct?.target.serialLabel || '',
       nodeLabel: elementLabel(element),
       classes: [...(element.classList || [])].slice(0, 16),
       elementId: element.id || '',
@@ -983,6 +998,64 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       sameRoleSelector: scope.selector,
       sameRoleLabel: scope.label,
     };
+  }
+
+  function previewSearchRun() {
+    const input = dockPart('preview-search');
+    const results = dockPart('preview-search-results');
+    if (!input || !results) return;
+    const query = String(input.value || '').trim();
+    results.replaceChildren();
+    currentSearchResults = [];
+    if (!query) {
+      const hint = document.createElement('p');
+      hint.className = 'cue-ve-live-search-hint';
+      hint.textContent = '输入白话名称、类名或序号（例如：聊天气泡、.mes_text、#123）。';
+      results.append(hint);
+      return;
+    }
+    const found = searchTargets(targets(), query, 8);
+    currentSearchResults = found;
+    if (!found.length) {
+      const empty = document.createElement('p');
+      empty.className = 'cue-ve-live-search-hint';
+      empty.textContent = `没有找到「${query}」。可以换个白话词、直接填类名，或填目录里的序号（如 123 或 #123）。`;
+      results.append(empty);
+      return;
+    }
+    found.forEach((target, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cue-ve-live-search-result';
+      button.dataset.searchIndex = String(index);
+      const name = document.createElement('span');
+      name.textContent = `${target.serialLabel || ''} ${target.label}`.trim();
+      const selector = document.createElement('small');
+      selector.textContent = target.selector;
+      button.append(name, selector);
+      results.append(button);
+    });
+  }
+
+  function locateSearchResult(index) {
+    const target = currentSearchResults[index];
+    if (!target) return;
+    const doc = previewDocument();
+    const win = previewWindow();
+    const serial = target.serialLabel || '';
+    if (!doc || !win || !ready) {
+      if (typeof onStatus === 'function') onStatus('真实预览还在加载；等页面显示出来后再点一次搜索结果。');
+      return;
+    }
+    let element = null;
+    try { element = [...doc.querySelectorAll(target.selector)].find((node) => hasLayoutBox(node, win)) || null; } catch { element = null; }
+    if (!element) {
+      if (typeof onStatus === 'function') onStatus(`当前预览里没找到 ${serial}「${target.label}」（${target.selector}），可能要先打开某个面板，或这个类名在当前酒馆版本里没有出现。`);
+      return;
+    }
+    renderSelection(element);
+    const result = highlightSelector(target.selector, { label: `${serial} ${target.label}`.trim() });
+    if (typeof onStatus === 'function') onStatus(`${serial}「${target.label}」：${result.message}`);
   }
 
   function setPicking(value, { preserveSelection = false } = {}) {
@@ -1069,8 +1142,17 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
   }
 
   function handleDockClick(event) {
+    const searchResult = event.target.closest('[data-search-index]');
+    if (searchResult) { locateSearchResult(Number(searchResult.dataset.searchIndex)); return; }
     const candidate = event.target.closest('[data-candidate-index]');
     if (candidate) { chooseCandidate(Number(candidate.dataset.candidateIndex)); return; }
+    const askButton = event.target.closest('[data-live-ask-ai]');
+    if (askButton) {
+      if (!pickedElement) return;
+      const payload = selectionPayload(pickedElement);
+      if (typeof onAskAi === 'function') onAskAi(payload);
+      return;
+    }
     const sendButton = event.target.closest('[data-live-send-code]');
     if (sendButton) {
       if (!pickedElement) return;
@@ -1100,6 +1182,7 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
     if (action === 'return') returnToWorkbench();
     else if (action === 'pick') setPicking(!picking);
     else if (action === 'refresh') refreshCoverage();
+    else if (action === 'preview-search') previewSearchRun();
     else if (action === 'reload') { reloadFrame(); syncDockVisibility(); }
     else if (action === 'toggle-quick') { quickOpen = !quickOpen; syncDockVisibility(); }
     else if (action === 'collapse') {
@@ -1111,6 +1194,13 @@ export function createSitePreview({ getRoot, getTargets, getCss, getDevice, getL
       dockedSide = '';
       syncDockVisibility();
     }
+  }
+
+  function handleDockKeydown(event) {
+    if (event.key !== 'Enter') return;
+    if (!event.target.matches?.('[data-live="preview-search"]')) return;
+    event.preventDefault();
+    previewSearchRun();
   }
 
   function open({ startPicking = false, mode = 'fullscreen' } = {}) {

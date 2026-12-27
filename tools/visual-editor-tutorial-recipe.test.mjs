@@ -273,7 +273,7 @@ test('AI wish chat teaches beginners with steps and reference selectors, and ans
   assert.match(editor, /references: searchTargets\(TARGETS, prompt, 16\)/);
   assert.match(editor, /cheatSheet: guideCheatSheet\(\)/);
   assert.match(editor, /references 最多 6 条/);
-  assert.match(editor, /const local = localTeachReply\(prompt, TARGETS, 6\);/);
+  assert.match(editor, /const local = localTeachReply\(prompt, TARGETS, 6, aiTargetContext\);/);
   assert.match(editor, /local: true/);
   assert.match(editor, /class="cue-ve-chat-steps"/);
   assert.match(editor, /class="cue-ve-chat-refs"/);

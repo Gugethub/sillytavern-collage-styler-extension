@@ -539,7 +539,7 @@ export const GUIDE_CHAPTERS = [
   {
     id: 'selectors',
     title: '2 · 类名、编号和选择器：怎么找到要改的地方',
-    summary: '类名（class）是酒馆给每个区域起的英文名字，前面带一个点，例如 .mes_text；编号（id）全页唯一，前面带井号，例如 #chat。选择器就是“要改哪个（些）元素”的写法。',
+    summary: '类名（class）是酒馆给每个区域起的英文名字，前面带一个点，例如 .mes_text；编号（id）全页唯一，前面带井号，例如 #chat。选择器就是“要改哪个（些）元素”的写法。写之前先弄清谁包着谁：:root 就是 <html>，页面最外层；父子关系写进选择器，不是把子规则塞进父规则的括号里。',
     terms: [
       { term: '类名', official: 'class', plain: '页面元素的“工种名”，很多元素可以共用。CSS 里写成 .mes_text，一个点开头。', code: '.mes_text' },
       { term: '编号', official: 'id', plain: '页面上唯一的名字。CSS 里写成 #chat，井号开头。', code: '#chat' },
@@ -547,11 +547,16 @@ export const GUIDE_CHAPTERS = [
       { term: '直接子元素', official: '> 子选择器', plain: '只管紧挨着的下一层，用 > 连接。', code: '.mes > .mes_block' },
       { term: '状态', official: '伪类', plain: ':hover 是鼠标移上去，:focus 是输入框被选中，:first-child 是第一个。', code: '.mes:hover' },
       { term: '前置/后置装饰', official: '::before / ::after', plain: '不用改 HTML 就能给元素加一层装饰（图片、边框、光点），必须写 content。', code: '.mes_text::before' },
+      { term: '最外层', official: ':root / <html>', plain: ':root 就是 <html> 这一层，整个页面最外面；变量通常写在这里。它不是“把子规则都塞进去的大括号”。', code: ':root { --theme-gold: #e8c27a; }' },
+      { term: '层级树（谁包着谁）', official: 'DOM 树', plain: '页面像文件夹：<html> 里有 <body>，里面再有顶栏、聊天区、消息、正文。CSS 用选择器从外往里找，不靠括号套括号。', code: 'html → body → #chat → .mes → .mes_text' },
+      { term: '正确的嵌套写法', official: '后代选择器 / 子选择器', plain: '父子/祖孙关系写在选择器里：空格是里面任意一层后代，> 是紧挨着的下一层。', code: '.mes .mes_text { color: #fff; }\n.mes > .mes_block { padding: 8px; }' },
+      { term: '错误写法', official: '普通 CSS 不能括号套括号', plain: '普通 CSS 的 { } 里只能写“属性: 值;”。.a { .b { … } } 这种写法在酒馆自定义 CSS 里不要用；应写成 .a .b { … }。', code: '/* 正确 */\n.mes .mes_text { color: #fff; }\n/* 不要这样写 */\n.mes { .mes_text { color: #fff; } }' },
     ],
     steps: [
       '方法一（最准）：打开「真实预览」→「点选当前页面区域」→ 点你想改的东西；面板会显示它的类名。点「类名发到代码区」，选择器会直接写进 CSS 编辑框，光标停在花括号里。',
       '方法二（找白话名）：「选区域」页搜索“聊天气泡”“头像”“输入栏”等大白话，点右边的「说明」看它是什么、对应哪个类名、怎么用。',
       '方法三（找已有代码）：在「CSS 代码」页用“查找”定位已有选择器，照着改。',
+      '方法四（找序号）：「酒馆页面位置」每一项都有稳定序号（如 #001、#123）。在搜索框输入 123 或 #123 就能定位；序号只用来找位置和问 AI，不会写进 CSS。',
       '不确定时先只改一行 background 或 border，看预览有没有反应——有反应就找对了。',
     ],
     examples: [
@@ -559,6 +564,11 @@ export const GUIDE_CHAPTERS = [
         title: '最常见的几个酒馆类名',
         note: '先认这几个，80% 的聊天区美化都从这里开始。',
         code: '#chat { /* 整块聊天记录容器 */ }\n#send_form { /* 底部输入栏 */ }\n#top-bar { /* 顶栏背景 */ }\n.mes { /* 一条消息（用户和角色都在内） */ }\n.mes_block { /* 一条消息的内容块 */ }\n.mes_text { /* 消息正文，改气泡主要改它 */ }\n.avatar { /* 头像容器 */ }\n.avatar img { /* 头像图片本身 */ }',
+      },
+      {
+        title: '层级树：从最外层找到消息正文',
+        note: '这是按选择器推导的简化层级（不是酒馆完整 DOM）。缩进越深越在里层；写 CSS 时只把路径写进选择器，括号里只放属性。',
+        code: ':root（就是 <html>，最外层）\n└─ body\n   └─ #chat（整块聊天记录容器）\n      └─ .mes（一条消息）\n         └─ .mes_block（消息内容区）\n            └─ .mes_text（消息正文，← 这条规则改这里）\n\n/* 正确：路径写在选择器里，括号里只写属性 */\n#chat .mes .mes_text {\n  color: #f4f1ea; /* 正文颜色 */\n  background-color: rgba(24, 24, 32, 0.55); /* 气泡底色 */\n}\n\n/* 错误：不要把子选择器塞进父规则括号里 */\n#chat .mes {\n  .mes_text { color: #f4f1ea; }\n}',
       },
     ],
     refs: ['#chat', '#send_form', '#top-bar', '.mes', '.mes_block', '.mes_text', '.avatar', '.avatar img'],
@@ -848,6 +858,8 @@ export function guideCheatSheet() {
   return [
     '美化组成：全局变量(:root 字体/主色/图源/图床前缀) → 区域与类名 → 图源与裁剪 → 颜色 → 材质面 → 纹理与质量 → 边距/位置/层级 → 预览检查。',
     '类名=class（.名字），编号=id（#名字）；后代用空格，直接子元素用 >，状态用 :hover/:focus，装饰层用 ::before/::after。',
+    '层级别写错：:root 就是 <html>，页面最外层；普通 CSS 的 { } 里只能写“属性: 值;”，不能把子选择器塞进父规则括号。父子/祖孙关系写进选择器：.mes .mes_text（里面任意一层后代）或 .mes > .mes_block（紧挨着的下一层）。.a .b 不等于 .a { .b { … } }。',
+    '序号怎么用：每个目录项都有稳定序号（如 #001、#123），只用来在左栏搜索、预览点选和问 AI 时指路；序号不会写进 CSS、选择器、模板或导出文件。',
     '材质面预设：毛玻璃(glass)、哑光磨砂(matte)、拉丝金属(metal)、纸张(paper)、霓虹灯牌(neon)、皮革(leather)。',
     '纹理预设：噪点(noise)、网格(grid)、圆点(dots)、扫描线(scanlines)、斜纹(stripes)。',
     '裁剪：圆角卡片/胶囊/圆形/拱门/斜切角；图片铺满裁切 background-size:cover 或 object-fit:cover。',
@@ -856,7 +868,8 @@ export function guideCheatSheet() {
     '引图三种来源：本地图片导入（导出内嵌 data:image）、图床 https 直链（公开可访问，不要 blob:/本地路径）、CSS 里 url("https://...")；换图只改那一行 url。',
     '背景图四件套：background-image（图）、background-size（cover 铺满 / contain 完整 / 320px auto 固定宽）、background-position（center 居中）、background-repeat（no-repeat 一张）。',
     '压暗蒙版：background-image: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("图片"); 渐变写前面当蒙版。',
-    '抄作业模板库：15 套现成效果（含 1 套整站「墨金玻璃酒馆」整套示例），套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
+    '抄作业模板库：25 套现成效果（含 1 套整站「墨金玻璃酒馆」整套示例，以及蝴蝶图源、九宫格 border-image、层级盖住/被盖住、3D、环形星光、按钮迁移、隐形可点、常见 bug 修法等），每套写明自己的特点、方案 A/方案 B 和“抄作业先自己找类名”；套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
+    '抄作业为什么没效果：多半是选择器里的类名不是当前酒馆/当前面板真实存在的类名。先在左栏按序号或白话名搜索，或用“预览点选”确认；点“问 AI”也可以把当前选中的序号、名称和选择器带过去问。',
     '整套示例怎么用：模板库第一张「整套示例：墨金玻璃酒馆（整站）」→ 展开看代码 → 一键追加到 CSS 代码区；想换颜色改 :root 里的 --demo-gold / --demo-ink / --demo-paper，想换图找注释里“换图改这一行”。',
     '一套完整 CSS 长什么样：:root 变量 → body 全站底色 → #top-bar 顶栏 → #chat 聊天区 → #chat .mes 消息壳 → #chat .mes_text 正文气泡 → .avatar img 头像 → #send_form / #send_textarea 输入栏 → #send_but 发送按钮 → 滚动条。',
     '常用小整段（可直接贴）：毛玻璃气泡 = background: rgba(255,255,255,.07); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.24); border-radius: 14px;',
@@ -943,6 +956,75 @@ export function exampleCss(target) {
   return `/* ${label} */\n${selector} {\n  background-color: rgba(143, 183, 232, 0.12);\n  border: 1px solid rgba(255,255,255,.22);\n  border-radius: 12px;\n  padding: 8px 12px;\n}`;
 }
 
+// 把选择器拆成“从外到内”的层级链，用树状图讲清谁包着谁。
+// 注意：这是按选择器推导的层级示意，不是酒馆完整 DOM；空格表示中间可以隔着别的层，> 才表示紧挨着的下一层。
+function selectorChain(selector) {
+  const first = String(selector || '').split(',')[0].trim()
+    .replace(/::[A-Za-z-]+(?:\([^)]*\))?/g, '')
+    .replace(/:(?!:)(?!root\b)[A-Za-z-]+(?:\([^)]*\))?/g, '');
+  const parts = [];
+  let current = '';
+  let bracketDepth = 0;
+  let parenDepth = 0;
+  let pendingCombinator = '';
+  const push = (combinator) => {
+    const token = current.trim();
+    if (token) parts.push({ token, combinator: combinator || ' ' });
+    current = '';
+  };
+  for (let index = 0; index < first.length; index += 1) {
+    const char = first[index];
+    if (char === '[') bracketDepth += 1;
+    if (char === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+    if (char === '(') parenDepth += 1;
+    if (char === ')') parenDepth = Math.max(0, parenDepth - 1);
+    if (!bracketDepth && !parenDepth && /[>+~]/.test(char)) {
+      push(pendingCombinator);
+      pendingCombinator = char;
+      continue;
+    }
+    if (!bracketDepth && !parenDepth && /\s/.test(char)) {
+      if (current.trim()) {
+        push(pendingCombinator);
+        pendingCombinator = ' ';
+      }
+      continue;
+    }
+    current += char;
+  }
+  push(pendingCombinator);
+  return parts;
+}
+
+function hierarchyTree(selector) {
+  const parts = selectorChain(selector);
+  if (!parts.length) return [];
+  const lines = [':root（就是 <html>，页面最外层）'];
+  let depth = 0;
+  let previousCombinator = ' ';
+  parts.forEach((part, index) => {
+    const isTarget = index === parts.length - 1;
+    const direct = index > 0 && part.combinator === '>';
+    const sibling = index > 0 && (part.combinator === '+' || part.combinator === '~');
+    if (index > 0 && sibling) {
+      lines.push(`${'  '.repeat(Math.max(0, depth - 1))}├─（${part.combinator === '+' ? '紧挨着的下一个兄弟' : '后面的某个兄弟'}）`);
+      depth = Math.max(1, depth);
+    } else if (index > 0) {
+      if (direct) depth += 1;
+      else if (previousCombinator === ' ') {
+        lines.push(`${'  '.repeat(depth)}│  （中间可以隔着别的层，不一定紧挨着）`);
+        depth += 1;
+      }
+    }
+    const prefix = depth === 0 ? '' : `${'  '.repeat(Math.max(0, depth - 1))}└─ `;
+    const suffix = isTarget ? '  ← 当前规则改这里' : '';
+    const relation = index === 0 ? '' : direct ? '（紧挨着的直接子元素）' : sibling ? '' : '（后代，里面任意一层）';
+    lines.push(`${prefix}${part.token}${relation}${suffix}`);
+    previousCombinator = part.combinator;
+  });
+  return lines;
+}
+
 // 给单个类名的“说明”弹窗用：层级与优先级、建议写在哪、出 bug 怎么调。
 function selectorHierarchy(selector, source) {
   const text = String(selector || '');
@@ -955,11 +1037,11 @@ function selectorHierarchy(selector, source) {
   const specificity = Math.min(999, ids * 100 + classes * 10 + bareElements + (pseudo ? 1 : 0));
   let textOut;
   if (hasRoot) {
-    textOut = `:root 代表根元素，常用来定义 --变量，其他元素可用 var() 引用；它不只允许变量。直接写 color 时，未另设颜色的后代可能继承；background 也可影响根画布。当前选择器估算权重约 ${specificity}，实际还要比较来源、!important、层叠顺序和其他规则。`;
+    textOut = `:root 就是 <html>，整个页面最外层。常在这里定义 --变量，别处用 var() 取用；它不只允许变量。直接写 color 时，未另设颜色的后代可能继承；background 也可影响根画布。当前选择器估算权重约 ${specificity}，实际还要比较来源、!important、层叠顺序和其他规则。`;
   } else if (pseudo) {
     textOut = `带伪元素 ${pseudo}，优先级按前面的主体再加一层伪元素（约 ${specificity}）。伪元素是“画在元素里面的装饰层”，改它的颜色/图片只影响装饰本身，改元素本身的大小和位置要写回主体。`;
   } else if (ids) {
-    textOut = `含 #编号，优先级偏高（约 ${specificity}），通常能压过只用 class 的规则。想覆盖它，写得更具体（带上父级 #id）或临时加 !important。`;
+    textOut = `含 #编号，优先级偏高（约 ${specificity}），通常能压过只用 class 的规则。想覆盖它，可以把选择器写得更具体，例如在前面加上它外面那一层的真实 #id（写成“#外层 .里面的元素”），或临时加 !important。`;
   } else if (classes) {
     textOut = `只用 class / 伪类，优先级中等（约 ${specificity}）。会被更具体的选择器（例如 #chat .mes .mes_text）或后写的同权重规则覆盖。`;
   } else {
@@ -968,7 +1050,11 @@ function selectorHierarchy(selector, source) {
   let important = '一般不需要 !important；只有你的规则被更具体的选择器或宿主内联样式压住时，才临时加。';
   if (hasRoot) important = ':root 里的声明也参与层叠，通常先检查选择器、继承和规则顺序，确有覆盖冲突时再考虑 !important。';
   else if (source === 'official-source') important = '官方候选可能被宿主默认样式或主题覆盖：先在预览里试，不生效再写得更具体或加 !important。';
-  return { specificity, text: textOut, important, pseudoElement: pseudo, hasRoot, hasId: ids > 0 };
+  const tree = hierarchyTree(first);
+  const nestingNote = hasRoot
+    ? ':root 是最外层，不是“把所有规则都塞进 :root 的花括号”。:root { } 里只放属性和变量；具体元素另写一条规则，例如 .mes_text { color: #fff; }。'
+    : '普通 CSS 的花括号里只能写“属性: 值;”，不能把子选择器直接放进父规则里。父容器和子容器的关系要写进选择器：空格表示里面任意一层后代（.mes .mes_text），> 表示紧挨着的下一层（.mes > .mes_block）。所以 .a .b 正确，.a { .b { … } } 这种“括号套括号”在普通 CSS 里不成立（除非项目明确启用了 CSS 原生嵌套，酒馆自定义 CSS 不要这样写）。';
+  return { specificity, text: textOut, important, pseudoElement: pseudo, hasRoot, hasId: ids > 0, tree, nestingNote };
 }
 function selectorWriteWhere(target, card, hierarchy) {
   const selector = target.selector;
@@ -989,13 +1075,13 @@ function selectorWriteWhere(target, card, hierarchy) {
 function selectorBugFixes(target) {
   const s = target.selector;
   const single = !s.includes(',') && !/(^|[\s>+~])(:root|html|body)\b/.test(s) && !s.trim().startsWith('#');
-  const narrowed = single ? `.你的父级面板 ${s}` : s;
+  const narrowed = single ? `.你的外层容器 ${s}` : s;
   return [
     { title: '字看不清 / 对比度太低', symptom: '背景变亮或变透明后，文字糊在背景里。', fix: '给文字一个明确的颜色，必要时加一点文字阴影；不要只调背景。', code: `${s} {\n  color: #ffffff; /* 深底用浅字；浅底改成 #222222 */\n  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); /* 让字从背景里跳出来 */\n}` },
     { title: '被别的东西盖住 / 盖住了按钮', symptom: '改了 z-index 或加了背景层后，按钮点不到、内容看不见。', fix: '先确认是不是自己把层级写太高；装饰层不要抢点击，用 pointer-events: none；内容层才用 z-index。', code: `/* 装饰层：只负责好看，不挡点击 */\n${s}::before {\n  pointer-events: none; /* 鼠标/手指能点穿到下面 */\n  z-index: 0;\n}\n\n/* 内容层：放在装饰层上面 */\n${s} {\n  position: relative;\n  z-index: 1;\n}` },
     { title: '手机上溢出 / 横向滚动', symptom: '桌面看着正常，手机右边多出一条横向滚动条。', fix: '不要写死 width；改成 max-width: 100% + box-sizing: border-box，长文字允许换行。', code: `@media (max-width: 768px) {\n  ${s} {\n    max-width: 100%; /* 不超过屏幕 */\n    box-sizing: border-box; /* 内边距算进宽度里 */\n    overflow-wrap: anywhere; /* 长链接/长单词也换行 */\n  }\n}` },
     { title: '按钮点不到 / 点不动', symptom: '按钮还在，但手指或鼠标点下去没反应。', fix: '检查是不是写了 pointer-events: none、opacity: 0 或 display: none；隐藏按钮前先想清楚还要不要点。', code: `${s} {\n  pointer-events: auto; /* 恢复可点击 */\n  opacity: 1; /* 不要透明到看不见 */\n  visibility: visible;\n}` },
-    { title: '影响到了别的区域', symptom: '只想改这一个地方，结果别的按钮/面板也一起变了。', fix: single ? '把选择器写具体：带上它外面那一层的 id 或 class，缩小范围；改之前先点“在预览里高亮”看看一共命中几处。' : '这个选择器已经带 #编号、全局层或有多个部分，不要机械地再套一层父级；先看预览高亮命中了哪些位置，再针对具体那一处写选择器。', code: single ? `/* 范围可能太宽：${s} 会命中所有同名元素 */\n/* 把 .你的父级面板 换成它外面那一层的真实 class 或 #id */\n${narrowed} {\n  /* 只改这个面板里的那一份 */\n}` : `/* 先确认哪些命中位置要改，再只保留对应的那一部分 */\n${s} {\n  /* 原来的规则 */\n}` },
+    { title: '影响到了别的区域', symptom: '只想改这一个地方，结果别的按钮/面板也一起变了。', fix: single ? '把选择器写具体：在它前面加上外面那一层的 id 或 class，写成“外层 里面这一层”，缩小范围；这不是把规则塞进外层括号。改之前先点“在预览里高亮”看看一共命中几处。' : '这个选择器已经带 #编号、全局层或有多个部分，不要机械地再套一层外层容器；先看预览高亮命中了哪些位置，再针对具体那一处写选择器。', code: single ? `/* 范围可能太宽：${s} 会命中所有同名元素 */\n/* 把 .你的外层容器 换成它外面那一层的真实 class 或 #id，并写成“外层 里面这一层” */\n${narrowed} {\n  /* 只改这个面板里的那一份 */\n}` : `/* 先确认哪些命中位置要改，再只保留对应的那一部分 */\n${s} {\n  /* 原来的规则 */\n}` },
     { title: '夜间 / 日间某一模式失效', symptom: '一个主题好看，切到另一个主题后文字看不见或底色没变。', fix: '不要依赖主题自带的变量去猜颜色；给你改的区域写明确的 color 和 background，并在预览里分别切换主题检查。', code: `${s} {\n  background: #15151c !important; /* 明确底色，不跟主题变量跑 */\n  color: #f2eee6 !important; /* 明确字色 */\n}` },
     { title: '改了没反应', symptom: '代码写进去了，预览一点变化都没有。', fix: '先点“在预览里高亮”：没找到说明当前页面没有这个元素（可能需要先打开某个面板）。找到了但没变化，先检查属性名和值、元素是否处于对应状态，以及属性是否适用于这个元素；确认是被更具体的选择器、内联样式或主题规则覆盖后，再写具体一点或加 !important。', code: `/* 确认属性适用、元素已匹配后，再试更高优先级 */\n${s} {\n  background-color: #15151c !important;\n}` },
     { title: '图片不显示 / 换设备失效', symptom: '预览里图出来了，发给别人或换手机就没了。', fix: '不要用 blob: 或电脑本地路径；用能公开访问的 https 直链，或在扩展里导入本地图源（导出时会内嵌成 data:image）。', code: `${s} {\n  background-image: url("https://你的图床直链.jpg"); /* 必须是 https 直链 */\n  background-size: cover;\n  background-position: center;\n}` },
@@ -1043,8 +1129,11 @@ export function describeTarget(target, { live } = {}) {
     ? `推测用途：这是官方源码静态扫描里的候选，从英文词根看大概和“${target.plain || target.label || target.selector}”有关，实际是否显示要看你当前打开的面板。`
     : '');
   const hierarchy = selectorHierarchy(target.selector, source);
+  const serialLabel = target.serialLabel || (target.serial ? `#${String(target.serial).padStart(3, '0')}` : '');
   return {
-    title: target.label,
+    title: serialLabel ? `${serialLabel} · ${target.label}` : target.label,
+    serial: target.serial || 0,
+    serialLabel,
     selector: target.selector,
     group,
     source,
@@ -1164,6 +1253,8 @@ export function searchTargets(targets, query, limit = 12) {
   const list = Array.isArray(targets) ? targets : [];
   const raw = String(query || '').trim().toLowerCase();
   if (!raw) return [];
+  const serialMatch = raw.match(/^(?:序号\s*)?#?\s*(\d{1,5})$/);
+  const serialQuery = serialMatch ? Number.parseInt(serialMatch[1], 10) : 0;
   const tokens = queryTokens(raw);
   const scored = [];
   for (const target of list) {
@@ -1174,6 +1265,7 @@ export function searchTargets(targets, query, limit = 12) {
     const pageLocation = String(target.pageLocation || '').toLowerCase();
     const sourceFiles = (target.sourceFiles || []).join(' ').toLowerCase();
     let score = 0;
+    if (serialQuery && Number(target.serial) === serialQuery) score += 500;
     if (label === raw || selector === raw) score += 120;
     else if (label.includes(raw) || selector.includes(raw) || plain.includes(raw)) score += 60;
     for (const token of tokens) {
@@ -1213,6 +1305,8 @@ export function searchTargets(targets, query, limit = 12) {
 function buildReference(target, why) {
   return {
     label: target.label,
+    serial: target.serial || 0,
+    serialLabel: target.serialLabel || (target.serial ? `#${String(target.serial).padStart(3, '0')}` : ''),
     selector: target.selector,
     group: target.group,
     targetId: target.id,
@@ -1220,12 +1314,25 @@ function buildReference(target, why) {
   };
 }
 
-export function localTeachReply(prompt, targets, limit = 6) {
+export function localTeachReply(prompt, targets, limit = 6, context = null) {
   const question = String(prompt || '').trim();
   const list = Array.isArray(targets) ? targets : [];
   const maxRefs = Math.max(1, Math.min(Number(limit) || 6, 12));
+  const selected = context
+    ? list.find((target) => (context.targetId && target.id === context.targetId) || (context.selector && target.selector === context.selector)) || context
+    : null;
   const wantsBackground = /背景/.test(question) && /(图|图片|换|改|一张)/.test(question);
   let matches = searchTargets(list, question, maxRefs);
+  if (selected) {
+    const mentionsSelected = Boolean(
+      (selected.serialLabel && question.includes(selected.serialLabel))
+      || (selected.selector && question.includes(selected.selector))
+      || (selected.label && question.includes(selected.label)),
+    );
+    const refersSelected = mentionsSelected || /这个|它|选中|当前|这里|这块|该功能|这一项/.test(question) || question.length <= 18;
+    if (refersSelected) matches = [selected, ...matches.filter((target) => target.selector !== selected.selector)];
+    else if (!matches.length) matches = [selected];
+  }
 
   if (wantsBackground) {
     const bgTarget = list.find((target) => target.selector === '#bg1')
@@ -1235,7 +1342,7 @@ export function localTeachReply(prompt, targets, limit = 6) {
       const card = newbieCardForSelector('#bg1') || newbieCardForTarget(bgTarget);
       const references = [buildReference(bgTarget, '聊天背景层：换聊天背景图改这里')];
       return {
-        reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再一步步教你改：\n\n「${card.name}」${card.what}\n\n它在页面哪里：${card.where}\n\n换图：${card.imageHint}\n\n改完去哪看：中央真实预览会立刻变；聊天背景在消息和输入栏后面，也可以把预览切到“手机”尺寸看竖屏裁切。`,
+        reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再一步步教你改：\n\n${bgTarget.serialLabel ? `${bgTarget.serialLabel} ` : ''}「${card.name}」${card.what}\n\n它在页面哪里：${card.where}\n\n换图：${card.imageHint}\n\n改完去哪看：中央真实预览会立刻变；聊天背景在消息和输入栏后面，也可以把预览切到“手机”尺寸看竖屏裁切。`,
         steps: [
           '先选图：本地图片在扩展面板导入图源（导出时会内嵌 data:image，换设备也能用）；网络图要 https 直链，直接打开就是图片，不要用 blob: 或本地路径。',
           '把下面完整 CSS 复制到「CSS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
@@ -1268,8 +1375,9 @@ export function localTeachReply(prompt, targets, limit = 6) {
   const card = newbieCardForTarget(top);
   const previewWhere = '中央真实预览（改完立刻变）；面板类区域先在预览里打开对应面板，也可以切到“手机”尺寸检查有没有溢出。';
   const references = matches.slice(0, maxRefs).map((target) => buildReference(target, target.selector === top.selector ? `最接近你想改的区域：${card?.what || note.what}` : undefined));
+  const topSerial = top.serialLabel || (top.serial ? `#${String(top.serial).padStart(3, '0')}` : '');
   return {
-    reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再告诉你怎么改：\n\n最接近的是「${top.label}」，类名 ${top.selector}（${top.group}）。${card?.what || note.what}\n\n它在页面哪里：${card?.where || note.how}\n\n换图：${card?.imageHint || '这张卡片默认没有图片，想加图就在规则里加一行 background-image: url("https://你的图片直链");'} \n\n改完去哪看：${previewWhere}`,
+    reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再告诉你怎么改：\n\n最接近的是 ${topSerial ? `${topSerial} ` : ''}「${top.label}」，类名 ${top.selector}（${top.group}）。${card?.what || note.what}\n\n它在页面哪里：${card?.where || note.how}\n\n换图：${card?.imageHint || '这张卡片默认没有图片，想加图就在规则里加一行 background-image: url("https://你的图片直链");'} \n\n改完去哪看：${previewWhere}`,
     steps: [
       '把下面完整 CSS 复制到「CSS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
       `换图改第 ${card?.imageLine || 3} 行：${card?.imageHint || '把 url("...") 里的地址换成你的图片直链'}。`,
@@ -1279,7 +1387,7 @@ export function localTeachReply(prompt, targets, limit = 6) {
     ],
     references,
     code: card?.css || exampleCss(top),
-    codeTitle: `「${top.label}」完整 CSS 模板（可直接复制，作者：Gugethub）`,
+    codeTitle: `${topSerial ? `${topSerial} ` : ''}「${top.label}」完整 CSS 模板（可直接复制，作者：Gugethub）`,
     imageLine: card?.imageLine || 0,
     imageHint: card?.imageHint || '',
     previewWhere,

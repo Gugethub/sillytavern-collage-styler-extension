@@ -300,7 +300,7 @@ test('generic newbie cards are built per selector and include plain scope notes'
   assert.ok(mesText.what.includes('文字本身'));
   assert.ok(mesText.what.includes('.mes'));
   assert.ok(mesText.what.includes('生效范围：'));
-  assert.ok(mesText.scopeNote && mesText.scopeNote.includes('父级'));
+  assert.ok(mesText.scopeNote && mesText.scopeNote.includes('外层') && mesText.scopeNote.includes('括号'));
 });
 
 test('generic cards classify the selected element rather than its chat ancestor', () => {
@@ -321,11 +321,11 @@ test('root and opacity guidance explains inheritance and whole-element opacity',
   assert.match(imageExample.note, /整个元素及其子内容/);
   assert.match(imageExample.code, /子元素一起变淡/);
   const simpleFix = guide.describeTarget({ selector: '.mes_text', label: '消息正文', source: 'curated' }).bugFixes.find((item) => item.title === '影响到了别的区域');
-  assert.match(simpleFix.code, /\.你的父级面板 \.mes_text/);
+  assert.match(simpleFix.code, /\.你的外层容器 \.mes_text/);
   assert.doesNotMatch(simpleFix.code, /#chat \.mes_text/);
   const complexFix = guide.describeTarget({ selector: '#chat .mes_text', label: '聊天正文', source: 'curated' }).bugFixes.find((item) => item.title === '影响到了别的区域');
   assert.doesNotMatch(complexFix.code, /#chat #chat/);
-  assert.match(complexFix.fix, /不要机械地再套一层父级/);
+  assert.match(complexFix.fix, /不要机械地再套一层外层容器/);
 });
 
 test('describeTarget returns per-selector word breakdown, hierarchy, where to write and bug fixes', () => {

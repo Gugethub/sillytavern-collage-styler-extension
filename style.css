@@ -1702,3 +1702,49 @@
   .cue-ve-highlight-actions { width: 100%; margin-left: 0; }
   .cue-ve-highlight-actions .cue-ve-button { flex: 1 1 0; min-height: 38px; }
 }
+
+/* local.20：序号徽标、模板特点、层级树、问 AI 上下文与预览搜索。 */
+.cue-ve-serial-badge { display: inline-flex; align-items: center; flex: none; max-width: 100%; padding: 0.08rem 0.36rem; color: #ffffff !important; background: #1f4d7a; border: 1px solid #163b5f; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.66rem; font-weight: 800; line-height: 1.45; white-space: nowrap; letter-spacing: 0.01em; }
+.cue-ve-serial-badge.is-free { color: #ffffff !important; background: #5f6b7a; border-color: #4d5866; }
+.cue-ve-template-feature { padding: 0.4rem 0.5rem; color: #1d3d5e !important; background: #eaf3ff; border-left: 3px solid #3c78b5; border-radius: 6px; font-size: 0.73rem !important; line-height: 1.5; }
+.cue-ve-template-feature strong { color: #184b7b; }
+.cue-ve-ask-ai-button { color: #123a5e !important; background: #e8f2ff !important; border-color: #7ba7d4 !important; font-weight: 700; white-space: nowrap; }
+.cue-ve-ask-ai-button:hover { background: #d5e8ff !important; }
+.cue-ve-ai-context-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; padding: 0.4rem 0.45rem; color: #4b3307; background: #fff7df; border: 1px solid #e0bd64; border-radius: 7px; line-height: 1.55; }
+.cue-ve-ai-context-target code { flex: 1 1 10rem; min-width: 0; padding: 0.12rem 0.3rem; color: #173f63 !important; background: #ffffff !important; border: 1px solid #c8d8ea; border-radius: 5px; font-size: 0.68rem; overflow-wrap: anywhere; }
+.cue-ve-info-hierarchy { display: grid; gap: 0.4rem; padding: 0.55rem; background: #f7f9fc; border: 1px solid #d9e3ef; border-radius: 9px; }
+.cue-ve-info-hierarchy h3, .cue-ve-info-hierarchy h4 { margin: 0; color: #243f5c; font-size: 0.8rem; }
+.cue-ve-info-hierarchy p { margin: 0; color: #364d64; font-size: 0.74rem; line-height: 1.65; }
+.cue-ve-info-hierarchy strong { color: #1c3c5c; }
+.cue-ve-hierarchy-tree,
+.cue-ve-app .cue-ve-hierarchy-tree { margin: 0; padding: 0.5rem 0.55rem; color: #12314e !important; background: #ffffff !important; border: 1px solid #bcd0e6 !important; border-radius: 7px; font-size: 0.72rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cue-ve-hierarchy-tree code { color: #12314e !important; background: transparent !important; font-size: inherit !important; white-space: pre-wrap; }
+.cue-ve-hierarchy-note { padding: 0.4rem 0.5rem; color: #5b3b08 !important; background: #fff7df; border-left: 3px solid #d49b2a; border-radius: 6px; font-size: 0.72rem !important; line-height: 1.6; }
+.cue-ve-live-search { display: grid; gap: 0.25rem; padding: 0.45rem; background: #182230; border: 1px solid #4d6079; border-radius: 9px; }
+.cue-ve-live-search label { color: #d5e4f4; font-size: 0.66rem; font-weight: 700; }
+.cue-ve-live-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem; }
+.cue-ve-live-search input { min-width: 0; min-height: 36px; padding: 0.3rem 0.45rem; color: #12202f; background: #ffffff; border: 1px solid #a9bdd4; border-radius: 7px; font: inherit; font-size: 0.7rem; }
+.cue-ve-live-search input::placeholder { color: #65778c; opacity: 1; }
+.cue-ve-live-search-results { display: grid; gap: 0.25rem; max-height: min(28vh, 190px); overflow: auto; }
+.cue-ve-live-search-results:empty { display: none; }
+.cue-ve-live-search-hint { margin: 0; color: #c6d2e0; font-size: 0.66rem; line-height: 1.5; }
+.cue-ve-live-search-result { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; text-align: left; }
+.cue-ve-live-search-result span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cue-ve-live-search-result small { flex: none; max-width: 45%; overflow: hidden; color: #c6d6e8; font-size: 0.6rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.cue-ve-live-send { grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); }
+@media (max-width: 700px) {
+  .cue-ve-serial-badge { font-size: 0.62rem; padding: 0.06rem 0.3rem; }
+  .cue-ve-ai-context-target code { flex-basis: 100%; }
+  .cue-ve-live-search { padding: 0.4rem; }
+  .cue-ve-live-search input { font-size: 16px; }
+  .cue-ve-live-search-result { align-items: flex-start; flex-direction: column; gap: 0.12rem; }
+  .cue-ve-live-search-result small { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .cue-ve-live-choice { align-items: flex-start; flex-direction: column; gap: 0.12rem; }
+  .cue-ve-live-choice small { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .cue-ve-hierarchy-tree, .cue-ve-app .cue-ve-hierarchy-tree { font-size: 0.68rem; }
+}
+
+/* local.20：目录行的“问 AI”按钮与“说明”按钮同尺寸，但类名独立，避免测试/点击定位混淆。 */
+.cue-ve-target-ask-button { align-self: stretch; min-width: 48px; padding: 0.3rem 0.5rem; color: #123a5e; background: #e8f2ff; border: 1px solid #7ba7d4; border-radius: 7px; font: inherit; font-size: 0.7rem; font-weight: 700; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+.cue-ve-target-ask-button:hover, .cue-ve-target-ask-button:focus-visible { background: #d5e8ff; }
+.cue-ve-app[data-workbench="mobile"] .cue-ve-target-ask-button { min-width: 54px; min-height: 44px; }

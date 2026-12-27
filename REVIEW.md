@@ -1,36 +1,82 @@
-# 整站美化工作台版本说明 · 0.4.0-local.19
+# 整站美化工作台版本说明 · 0.4.0-local.20
 
 ## 结论
 
-这一版集中处理左栏可用性与真实生效问题：清理工作台面向用户的 JavaScript 入口，只保留 CSS；所有展示类名 / 选择器的框改成白底深字、可换行、点一下复制、旁边可发到代码区；模板库首位新增“整套示例：墨金玻璃酒馆（整站）”；毛玻璃、哑光磨砂、拉丝金属、纸张、霓虹灯牌、皮革 6 种材质逐个在官方 SillyTavern 1.20.1 真实页面的 `.mes_text` 上验证生效；真实预览底部条可以拖动并吸附到屏幕左 / 右边缘折叠成小把手。隔离官方宿主回归 **307 项全部通过**（0 失败、0 页面报错），`node --test` **67 项全部通过**，CSS 工具测试 8 项全部通过。右侧“配方与属性”本轮没有调整结构，只修了生成 CSS 的生效问题；看到的问题列在下面。
+这一版把“不知道这是什么、不知道怎么写”的新手路径补齐：全目录 10,463 项都有稳定可见的序号（`#001`–`#10463`），可按 `123`、`#123` 或 `序号123` 搜索，序号只用来找位置、不会写进 CSS；纠正了层级 / 父子容器的说明，明确 `:root` 就是 `<html>` 最外层、普通 CSS 花括号里只能写“属性: 值”、父子关系写在选择器里；真实预览工具条可按名称 / 类名 / 序号搜索并选中，点选面板显示序号 + 白话名 + 选择器，左栏卡片与预览面板都能把“当前这个目标”带给 AI 许愿；抄作业模板库重写为 25 套，每套有各自不同的“这套的特点”、方案 A / B 和“抄作业先自己找类名”的提示；左栏合并了重复标题。右侧“配方与属性”本轮没有调整结构，看到的问题仍列在下面。
 
-改动前的完整备份保存在 `sillytavern-collage-styler-backups/pre-local19-20261227-2210.tar.gz`，SHA-256：`6ca93a8a7928e1ebfa65bf8995dbac3391f33b10b646972ff12ddfc52327491b`；改动前远端提交为 `3cf6f802a2f9e2f5fa76c84e8a444922e382c5a1`。
+隔离官方宿主回归 **374 项全部通过**（0 失败、0 页面报错），`node --test` **75 项全部通过**，CSS 工具测试 8 项全部通过，25 套模板逐套在官方 SillyTavern 1.20.1 真实页面读取 computed style 确认生效。
+
+改动前的完整备份保存在 `sillytavern-collage-styler-backups/pre-local20-20261227-2330.tar.gz`，SHA-256：`60bf5abe3900d77c9b939a0c6ae2823c3e614bec73c484847f9c2aad03322470`；改动前远端提交为 `1abfc671a174bab4bc25898613ac595d47f6319a`。
 
 ## 本轮主要改动
 
-1. **工作台面向用户只保留 CSS。** 删除了代码页“JavaScript 交互”页签、运行 / 停止、导入 / 导出等用户侧入口，标签改名为“CSS 代码”，预览里已无入口的旧用户 JavaScript 执行引擎也一并移除；AI 许愿的系统提示词只输出 CSS，不再生成 JavaScript 草稿；本地教学助手、教程、模板、说明、README 和 Agent Skill 全部改为只交付 CSS；旧项目 / 旧作品包若带 `customJs`，导入时静默忽略，不报错也不执行。插件自身运行所需的内部脚本没有动。酒馆设置面板里的“高级内容：自定义侧栏脚本”是插件侧栏自身的另一个功能，本轮保留。
-2. **导入落到工作台 CSS 代码区。** 代码页、模板库、设置面板的“从本地导入 CSS”统一读入当前作品的 `customCss`，立刻在真实预览里生效，能保存、能导出、能进作品包；不会自动写入或修改酒馆的 `#customCSS`。
-3. **类名 / 选择器框白底深字、可点击复制。** 官方源码目录行、已整理目录行、“项目已添加内容”卡片、说明弹窗、点选面板里的选择器统一使用插件自己的高对比“类名”框：白底、深色等宽文字、完整换行，不再被酒馆深色主题的全局 `code` 样式染成黑底黑字。点一下复制选择器原文并显示“已复制”，旁边“发到代码区”在现有 CSS 末尾追加空规则，不覆盖已有代码。
-4. **手机 390 卡片可读。** “项目已添加内容”卡片标题、在哪、状态和类名条完整显示，关键信息不截断；卡片副标题仍是人话“影响范围｜改的是｜优先级”。手机 390 宽度下官方宿主截图复核通过。
-5. **整套示例。** 模板库首位新增“整套示例：墨金玻璃酒馆（整站）”，是一套完整可用的整站 CSS：`:root` 变量、`body` 背景、`#top-bar` 拉丝金属顶栏、`#chat` 皮革背景、`#chat .mes` 消息外壳、`#chat .mes_text` 毛玻璃角色气泡、用户纸张气泡、`.avatar img` 圆形金边头像、`#send_form` 哑光输入栏、`#send_textarea` 输入框、`#send_form #send_but` 霓虹发送按钮、滚动条和换图注释。每段有逐行白话注释和“换图改这一行”；“一键追加到代码区并预览”只接在现有 CSS 末尾，不覆盖已有代码，能复制、保存和导出。模板库共 15 套。
-6. **6 种材质真实生效。** 修复了配方生成 CSS 的 `!important` 优先级与酒馆 `body.no-blur` 保护规则，并在真实 `.mes_text` 上逐个验证、截图，数值见下表。生成配方时对 `background-color`、`backdrop-filter`、`-webkit-backdrop-filter`、`text-shadow`、`border`、`border-color` 标记重要声明；当顶栏 / 输入栏底色或不带 `#` 的模糊属性可能被酒馆 `body.no-blur` 压掉时，自动追加 `body.no-blur … { … !important; }` 保护规则。教学和整套示例里的毛玻璃写法也统一补了 `!important` 与更明确的选择器。
-7. **真实预览底部条可拖到边缘折叠。** `site-preview.js` 的底部条新增拖动手柄、`setPointerCapture` 跟手位移、松手吸附：横向拖动超过 64px 或靠近左 / 右边缘时折叠为贴边竖排“预览”把手，点把手重新展开；桌面和手机都能用。拖动只在条顶部，不与“点选页面区域”“重新载入预览”抢点击；整页专注预览默认展开并显示“返回工作台”，回到工作台内嵌预览默认紧凑；重新载入预览后自动收起并清除贴边位置。
-8. **小抄与教程同步。** 教程的图源章、效果章、材质写法、模板库说明和 AI 教学提示词都改成纯 CSS，并补充完整可复制代码、逐行白话、换图位置与去哪里看效果；旧文案里代码页 / 脚本页签的旧称已清理。
+1. **全目录稳定序号。** `target-index.js` 按现有目录顺序给 583 项整理目标和 9,880 项官方源码候选统一编号 1–10,463，显示为 `#001`–`#10463`（例如 `#123` 是 `#favorite_button` 收藏角色按钮，`#024` 是 `#chat .mes .mes_text` 消息正文）。序号出现在左栏目录行、项目已添加卡片、预览点选面板、说明弹窗和聊天参考类名上；`parseTargetSerial` 支持 `123`、`#123`、`序号123`。序号只用于界面标注、目录查找和 AI 指路，不写进生成的 CSS、复制的选择器、导出代码或模板，界面写明“序号只用来找位置，不会出现在代码里”。
+2. **层级 / 父子容器说明纠错。** 修正了旧说明里容易误解的说法：`:root` 就是 `<html>`，是页面最外层；“父容器 / 子容器”说的是页面元素谁包着谁，不是 CSS 花括号能不能套。普通 CSS 规则的花括号 `{ }` 里只能写“属性: 值”，不能直接嵌套子选择器；父子 / 祖孙关系要写在选择器里（空格表示后代，`>` 表示直接子元素），`.a .b` 不等于 `.a { .b }`（后者是 Sass / Less 的嵌套写法，直接贴进酒馆 CSS 不生效）。说明弹窗“层级与优先级”会画从 `:root（就是 <html>，页面最外层）` 到 `#chat`、`.mes`、`.mes_text` 的缩进树并标出“← 当前规则改这里”，同时讲清权重、谁覆盖谁、`!important` 和建议写在哪一层；教程、小抄、模板注释、AI 提示词和 README 已同步。
+3. **预览点选显示序号、预览搜索与“问 AI”。** 真实预览工具条新增“在预览里找位置：名称、类名或序号”搜索（例如输入 `#024` 找到“消息正文”），点结果就在预览里选中并高亮。点选面板和预览高亮框标签都带序号徽标 + 白话名 + 选择器，并说明“序号只用来找位置，不会写进 CSS”。左栏目录行、项目卡片、说明弹窗和点选面板都有“问 AI”入口：点击后切到 AI 许愿，把该目标的序号、白话名和选择器填进输入框 / 上下文；本地教学助手会优先回答指定序号或选择器对应的目标，并在参考类名前显示序号徽标，生成的 CSS 里不含序号。
+4. **抄作业模板库重写为 25 套。** 每套卡片显著显示各自不同的“这套的特点”，代码注释写明“抄作业先自己找类名”、同一类问题至少两种解法（方案 A / 方案 B）、“没效果通常是没有绑定到真实存在的类名 / 当前页面没有这个元素，用序号或预览点选确认”，并带 `作者：Gugethub` 注释。25 套覆盖：整站示例、毛玻璃气泡、黑金描边顶栏、暗夜霓虹、纸张手账、极简黑白、圆角胶囊输入栏、渐变文字标题、圆形发光头像、半透明侧边抽屉、细滚动条、图片背景压暗、图片装饰角、金边渐变头像框、磨砂设置面板、蝴蝶盖住顶栏图标（层级在上）、蝴蝶被顶栏图标压住（层级在下）、蝴蝶发送按钮角标（翻转）、蝴蝶背景叠层（多层背景顺序）、九宫格边框气泡（`border-image`）、3D 立体卡片（凸起与凹陷）、环形星光头像框（动画）、隐形但可点的发送按钮、把发送按钮移到输入栏右侧、常见 bug 修法：手机文字溢出与看不清。四套蝴蝶模板直接使用用户提供的公开素材图源 `https://pic1.imgdd.cc/i/034k370sI1139RSy7pLYma.png`；九宫格气泡用内嵌 SVG 占位图并讲清 `border-image-slice` / `fill` / `width` / `repeat` 和替换方法。
+5. **模板在官方宿主的真实生效修复。** 逐套实测时发现并修了 4 个真问题：`bg-dark-image` 与 `butterfly-backdrop` 的 `#bg1` 背景被酒馆内联样式覆盖，改为 `background-image / background-size / background-position / background-repeat !important`；`translucent-drawer` 被 `body.no-blur * { backdrop-filter: unset !important; }` 压掉，改用 `html body .drawer-content, html body #right-nav-panel, html body #user-settings-block` 提高优先级；`hidden-clickable-send` 被 `#rightSendForm>div:not(.mes_stop)` 默认 `opacity: 0.7` 压过，改用 `#send_form #send_but`；`glow-avatar` 的检测从 `borderRadius`（宿主默认已是 50%）改为 `boxShadow`。
+6. **左栏标题清理。** 合并“已添加的酒馆页面位置”和“项目已添加内容”重复标题，只保留“项目已添加内容（N 项）”；目录标题改为“酒馆页面位置（10463 项 · 可按名称、类名或序号搜索）”，搜索框占位改为“例如：聊天气泡、.mes_text、#123”。
+7. **本轮未改右侧“配方与属性”结构。** 只保留上一轮已修好的生成 CSS 生效逻辑；右侧问题清单见下文。
 
-## 6 种材质在官方 SillyTavern 1.20.1 真实 `.mes_text` 上的实测值
+## 25 套模板在官方 SillyTavern 1.20.1 真实预览里的 computed style 实测
 
-测试时临时清空手写 CSS（避免已有 `!important` 规则覆盖材质），逐个选中材质后读取 computed style，测完恢复原手写 CSS 与配方。完整数据在 `official-host-review-artifacts-0.4.0-local.19/material-presets-verified.json`。
+每套模板都在隔离官方宿主中通过代码区填入完整模板 CSS，等待作品 `customCss` 与预览样式更新，再读取当前可见元素的 computed style，并逐张截图（`screenshots/60-template-*.png`）。完整断言记录在 `official-host-review-artifacts-0.4.0-local.20/official-host-regression.json`。
 
-| 材质 | background-color | backdrop-filter | 边框 / 阴影（摘要） | 截图 |
-| --- | --- | --- | --- | --- |
-| 毛玻璃 glass | `rgba(143, 183, 232, 0.157)` | `blur(12px) saturate(1.25)` | 边框 `rgba(255,255,255,0.37)`；外阴影 `0 8px 28px` + 内高光 | `41-material-glass.png` |
-| 哑光磨砂 matte | `rgb(44, 52, 66)` | `none` | 边框 `rgba(255,255,255,0.08)`；外阴影 `0 6px 18px` + 内高光 | `41-material-matte.png` |
-| 拉丝金属 metal | `rgb(138, 147, 160)` | `none` | 两层 `linear-gradient` 拉丝纹；边框 `rgba(255,255,255,0.34)`；多层内阴影 | `41-material-metal.png` |
-| 纸张 paper | `rgb(241, 231, 211)` | `none` | `data:image/svg+xml` 纸纹 + 渐变；内阴影 | `41-material-paper.png` |
-| 霓虹灯牌 neon | `rgba(7, 11, 20, 0.92)` | `none` | `radial-gradient` 底纹；青色边框 `rgb(94, 231, 255)`；外发光 `0 0 20px` + 内发光 | `41-material-neon.png` |
-| 皮革 leather | `rgb(91, 58, 42)` | `none` | 两层 `radial-gradient` + SVG 皮纹；多层内阴影 | `41-material-leather.png` |
+| 模板 | 测到的真实变化（computed style 摘要） |
+| --- | --- |
+| 整套示例：墨金玻璃酒馆（整站） | `#chat .mes_text` `backdropFilter = blur(12px) saturate(1.25)` |
+| 毛玻璃气泡 | `#chat .mes_text` `backdropFilter = blur(10px)` |
+| 黑金描边顶栏 | `#top-bar` `borderBottomColor = rgba(232, 194, 122, 0.65)` |
+| 暗夜霓虹 | `.mes_text` `boxShadow` 含 `125, 249, 255` 外发光与 `inset` 内发光 |
+| 纸张手账 | `.mes_text` `boxShadow = rgba(90, 70, 45, 0.18) 4px 4px 0px 0px` |
+| 极简黑白 | `.mes_text` `backgroundColor = rgb(22, 22, 22)` |
+| 圆角胶囊输入栏 | `#send_form` `borderRadius = 999px` |
+| 渐变文字标题 | `.ch_name` `backgroundClip = text` |
+| 圆形发光头像 | `.avatar img` `boxShadow = rgba(232, 194, 122, 0.45) 0px 0px 16px 0px` |
+| 半透明侧边抽屉 | 打开右侧抽屉后 `.drawer-content` `backdropFilter = blur(14px)` |
+| 细滚动条 | `#chat::-webkit-scrollbar` `width = 6px` |
+| 图片背景压暗 | `#bg1` `backgroundImage` 为渐变 + `pic1.imgdd.cc` 蝴蝶图 |
+| 图片装饰角 | `.mes_text::after` `backgroundImage = url("data:image/svg+xml,…")` |
+| 金边渐变头像框 | `.avatar` `backgroundImage = linear-gradient(135deg, …)` |
+| 磨砂设置面板 | 打开扩展抽屉后 `#extensions_settings` `backdropFilter = blur(12px)` |
+| 蝴蝶盖住顶栏图标（层级在上） | `#top-bar::after` 图源为蝴蝶，`z-index = 5` |
+| 蝴蝶被顶栏图标压住（层级在下） | `#top-bar::before` `zIndex = 0`，图源仍为蝴蝶 |
+| 蝴蝶发送按钮角标（翻转） | `#send_but::after` `transform = matrix(-1, 0, 0, 1, 0, 0)` |
+| 蝴蝶背景叠层（多层背景顺序） | `#bg1` `backgroundImage` 为渐变 + 蝴蝶图 |
+| 九宫格边框气泡（`border-image`） | `#chat .mes_text` `borderImageSlice = 30 fill` |
+| 3D 立体卡片（凸起与凹陷） | `#chat .mes_text` `transform = matrix3d(…)` |
+| 环形星光头像框（动画） | `.avatar::after` `animationName = cue-star-breathe` |
+| 隐形但可点的发送按钮 | `#send_but` `opacity = 0.28`、`pointerEvents = auto`、仍可见 |
+| 把发送按钮移到输入栏右侧 | `#send_but` `position = absolute`，按钮中心 `elementFromPoint` 仍命中自己 |
+| 常见 bug 修法：手机文字溢出与看不清 | `#chat .mes_text` `overflowWrap = anywhere` |
 
-毛玻璃在酒馆默认 `body.no-blur` 下仍保留 `blur(12px)`；顶栏、输入栏的底色保护也由同一条 `html body.no-blur … !important` 规则压过酒馆默认底色。
+## 官方 SillyTavern 宿主验证
+
+候选 `0.4.0-local.20` 已在隔离官方 SillyTavern `1.20.1 release / 591f1eb` 实际装载。机器报告、材质实测 JSON 与可重跑脚本在 `official-host-review-artifacts-0.4.0-local.20/` 下。
+
+本轮重点实测：
+
+- **序号与目录：** 左栏目录标题为“酒馆页面位置（10463 项 · 可按名称、类名或序号搜索）”，无重复的“已添加的酒馆页面位置”标题；搜索 `123`、`#123`、`序号123` 都定位到 `#123 收藏角色按钮`，搜索 `#10463` 命中第 10,463 项；添加 `#024` 后卡片标题为“项目已添加内容（1 项）”，卡片带序号徽标；截图 `50-serial-catalog-and-card.png`。
+- **层级说明弹窗：** 打开 `#024` 说明，标题带 `#024`，选择器代码块只显示 `#chat .mes .mes_text`（不含序号）；层级树包含 `:root（就是 <html>，页面最外层）`、`#chat`、`.mes`、`.mes_text` 与“← 当前规则改这里”；嵌套提醒包含“不能把子选择器直接放进父规则里”“`.a .b` 正确”“`.a { .b { … } }`”“括号套括号”，不再出现“写到父级”；截图 `51-hierarchy-tree-modal.png`。
+- **问 AI：** 在目录行点“问 AI”后，许愿输入框预填 `#123` 与 `#favorite_button`，上下文卡片显示“本次问 AI 的目标：#123 收藏角色按钮”；本地教学助手优先回答 `#123`，参考类名带 `#123` 徽标且选择器为 `#favorite_button`，回复里的模板 CSS 不含 `#123`；截图 `52-ask-ai-serial-context.png`。
+- **模板库：** 弹窗内 25 张卡片、25 条互不相同的“这套的特点”、25 段代码都含“抄作业先自己找类名”“方案 A：”“方案 B：”“没效果”“作者：Gugethub”“特点：”“适用：”，且没有禁用词或 undefined 占位；截图 `53-template-library-25.png`。
+- **预览搜索与点选：** 预览工具条输入 `#99999` 显示“没有找到”；输入 `#024` 找到 `#024 消息正文` 与 `#chat .mes .mes_text`；点结果后点选面板显示 `#024` 与“序号只用来找位置，不会写进 CSS”，预览高亮框标签带 `#024` 与“消息正文”；点“问 AI 这个位置”会把 `#024` 与 `#chat .mes .mes_text` 带进 AI 许愿输入框；截图 `54-preview-search-serial.png`。
+- **25 套模板逐套生效：** 上表 25 项全部真实改变并截图 `60-template-*.png`；`translucent-drawer` 与 `frosted-settings` 在截图中实际打开了对应抽屉 / 面板。全部模板验证后清空代码，`55-local20-templates-restored.png` 记录恢复后的预览。
+- **`#customCSS` 哨兵：** local.20 全段交互与 25 套模板验证期间，官方 `#customCSS` 哨兵保持原文；官方 Extensions 抽屉重新渲染时会用酒馆设置值刷新该输入框（酒馆自身行为，不是插件写入），回归在重新布置哨兵后继续验证。
+- **回归基线：** 默认“AI 许愿”入口、本地模拟 API 上下文与隐私、草稿接受 / 丢弃 / 去代码页、真实预览原生抽屉 / 世界书 / 扩展页、跨源恢复与外链拦截、专注预览不重载、11 章教程、目录筛选与中文搜英文、平板与手机 390 布局、退出后预览节点清理干净；6 种材质在真实 `.mes_text` 上仍全部生效（`material-presets-verified.json`）。
+
+### 关键截图
+
+- [目录序号、卡片与左栏标题](../official-host-review-artifacts-0.4.0-local.20/screenshots/50-serial-catalog-and-card.png)
+- [层级树与嵌套纠错说明弹窗](../official-host-review-artifacts-0.4.0-local.20/screenshots/51-hierarchy-tree-modal.png)
+- [左栏问 AI 与 #123 上下文](../official-host-review-artifacts-0.4.0-local.20/screenshots/52-ask-ai-serial-context.png)
+- [25 套模板库弹窗](../official-host-review-artifacts-0.4.0-local.20/screenshots/53-template-library-25.png)
+- [预览按序号搜索与点选面板](../official-host-review-artifacts-0.4.0-local.20/screenshots/54-preview-search-serial.png)
+- [整套示例模板真实预览](../official-host-review-artifacts-0.4.0-local.20/screenshots/60-template-full-site-demo.png)
+- [蝴蝶盖住顶栏图标模板](../official-host-review-artifacts-0.4.0-local.20/screenshots/60-template-butterfly-over-topbar.png)
+- [九宫格边框气泡模板](../official-host-review-artifacts-0.4.0-local.20/screenshots/60-template-nine-slice-bubble.png)
+- [手机 390 项目卡片与左栏](../official-host-review-artifacts-0.4.0-local.20/screenshots/42-mobile-project-card.png)
+- [全部 25 套模板截图目录](../official-host-review-artifacts-0.4.0-local.20/screenshots/)
 
 ## 右侧“配方与属性”本轮发现的问题（未改结构，供下一轮）
 
@@ -47,60 +93,34 @@
 - `recipeCssText` 为空时仍会输出一段注释，容易让人以为生成了东西。
 - 配方里的阴影与材质自带的 `box-shadow` 冲突时，材质阴影会被跳过，界面没有说明。
 
-## 改动文件（相对 local.18）
+## 改动文件（相对 local.19）
 
-- `manifest.json`：版本升到 `0.4.0-local.19`。
-- `visual-editor.js`：移除用户侧 JavaScript 页签、运行 / 停止、导入 / 导出与 AI JS 草稿；`validateCodeDraft` 只校验 CSS 并忽略旧 `js`；`ensureProject` / `importProject` 删除旧 `customJs`；`importCodeFile` 只把 CSS 落入 `customCss`；左栏 4 个入口（教程、模板库、整套示例、原 apply-template）；右栏标签“CSS 代码”；`generateCss` 配方重要声明与 `noBlurGuards`。
-- `site-preview.js`：底部条拖动手柄、跟手位移、左右贴边折叠、把手展开、重载后收起；`open()` 内嵌默认紧凑、整页专注默认展开；旧 quick 块不再显示；移除已无入口的旧用户 JavaScript 执行引擎（`runScript` / `stopScriptPreview` / `scriptRuntime`）。
-- `beauty-guide.js`：纯 CSS 文案；`recipeCssText` 追加 `html body.no-blur` 保护规则；教学示例毛玻璃改 `#chat .mes_text` + `!important`。
-- `newbie-templates.js`：15 套模板，新增 `full-site-demo` 整套示例、`#top-bar` / `#send_form` 的 `no-blur` 底色保护、`#send_form #send_but` 发送按钮选择器、毛玻璃与设置面板模板补 `!important`。
-- `style.css`：白底深字可换行选择器框、卡片换行、底部条拖拽 / 折叠 / 贴边把手 / 移动端样式。
-- `index.js`、`wish-chat.js`、`newbie-cards.js`：同步纯 CSS 文案。
-- `agent-skill/sillytavern-visual-styling/`：`SKILL.md`、`project-format.md`、`make_project.py` 改为只生成 CSS，移除 `--js` 与 `customJs`。
-- `tools/local19-polish.test.mjs`：新增 7 项本轮测试。
-- `tools/visual-editor-tutorial-recipe.test.mjs`：更新 `generateCss` 配方断言。
-- `README.md`、`REVIEW.md`：更新为 local.19 说明。
+- `manifest.json`：版本升到 `0.4.0-local.20`。
+- `target-index.js`：按目录顺序生成稳定序号 `#001`–`#10463`，新增 `TARGET_BY_SERIAL`、`parseTargetSerial`、`targetBySerial`、`targetSerialLabel`。
+- `beauty-guide.js`：层级树 `hierarchyTree` / `selectorHierarchy` 与嵌套纠错、按序号搜索、`localTeachReply` 优先回答 prompt 中指定的序号 / 选择器 / 名称，回复参考类名带序号徽标且代码不含序号。
+- `newbie-cards.js`：同步“序号只用来找位置”“层级关系写在选择器里”等措辞。
+- `newbie-templates.js`：重写 25 套模板（特点、方案 A / B、自找类名提示、蝴蝶公开图源、九宫格 `border-image`、3D、环形星光、按钮迁移、隐形可点、bug 修法），并修正 `!important` / 优先级问题。
+- `visual-editor.js`：左栏重复标题清理、目录标题与搜索占位、目录行 / 卡片序号徽标与“问 AI”按钮（独立 `cue-ve-target-ask-button` 类名）、说明弹窗层级树、模板卡片特点显示。
+- `site-preview.js`：预览按名称 / 类名 / 序号搜索、结果列表与点选、高亮标签带序号与名称、点选面板序号徽标与“问 AI 这个位置”上下文、说明“序号只用来找位置，不会写进 CSS”。
+- `style.css`：序号徽标、层级树、预览搜索、模板特点、问 AI 按钮样式与手机适配。
+- `tools/local20-serial-hierarchy-templates.test.mjs`：新增本轮 8 项测试（含 `bySerialPrompt` 场景）。
+- `tools/local19-polish.test.mjs`、`tools/visual-editor-code-first.test.mjs`、`tools/visual-editor-newbie-cards.test.mjs`、`tools/visual-editor-tutorial-recipe.test.mjs`：旧断言适配序号前缀、标题与模板文案。
+- `README.md`、`REVIEW.md`：更新为 local.20 说明。
 
 ## 测试命令与结果
 
 | 命令 | 结果 |
 | --- | --- |
 | `node --check`（全部改动 JS 文件） | 通过 |
-| `node --test tools/*.test.mjs` | **67 项通过**，0 失败 |
+| `node --test tools/*.test.mjs` | **75 项通过**，0 失败 |
 | `node tools/css-tools.test.mjs` | 8 项通过，0 失败 |
-| `python3 run_official_host_review.py`（隔离官方 SillyTavern 1.20.1 / 591f1eb，127.0.0.1:8769） | **307 项通过**，0 失败，`pageerror` / console error 为 0，manifest 读回 `0.4.0-local.19` |
-
-## 官方 SillyTavern 宿主验证
-
-候选 `0.4.0-local.19` 已在隔离官方 SillyTavern `1.20.1 release / 591f1eb` 实际装载。机器报告、材质实测 JSON 与可重跑脚本在 `official-host-review-artifacts-0.4.0-local.19/` 下。
-
-本轮重点实测：
-
-- **整套示例：** 点“一键追加到代码区并预览”后，真实预览里金属顶栏、皮革聊天区、毛玻璃角色气泡、纸张用户气泡、哑光输入栏、霓虹发送按钮同时出现；原有 CSS 保留；示例卡与完整代码可在弹窗查看。截图为 `39-full-example-applied.png`、`40-full-example-modal.png`。
-- **6 材质：** 逐个在真实 `.mes_text` 上读取 computed style，6 项均真实改变并截图（`41-material-*.png`），数值见上表。
-- **选择器框：** 官方目录行与项目卡片的选择器条为白底深字、可换行；点击后剪贴板逐字等于选择器原文并显示“已复制”，截图 `33-selector-copied.png`；点“发到代码区”追加空规则且不覆盖原 CSS。
-- **手机 390：** 项目卡片标题、位置、状态、类名条完整可读，截图 `42-mobile-project-card.png`；底部条紧凑 / 展开 / 左贴边 / 右贴边截图 `23-mobile-dock-compact.png`、`23-mobile-dock-expanded.png`、`43-mobile-dock-docked-left.png`、`44-mobile-dock-docked-right.png`；桌面贴边截图 `39-dock-docked-left.png`、`39b-dock-docked-right.png`。
-- **纯 CSS 工作台：** 代码页无 JavaScript 页签与运行 / 停止 / 导入 / 导出按钮；AI 系统提示词只要求 CSS；导入本地 CSS 后落到工作台 CSS 代码区并即时预览，`#customCSS` 哨兵全程未变；旧 `customJs` 导入被静默忽略。
-- **回归基线：** 默认“AI 许愿”入口、本地模拟 API 上下文与隐私、草稿接受 / 丢弃 / 去代码页、真实预览原生抽屉 / 世界书 / 扩展页、跨源恢复与外链拦截、专注预览不重载、11 章教程、目录筛选与中文搜英文、模板库、平板与手机布局、退出后预览节点清理干净。
-
-### 关键截图
-
-- [整套示例应用后的真实预览](../official-host-review-artifacts-0.4.0-local.19/screenshots/39-full-example-applied.png)
-- [整套示例卡片与代码](../official-host-review-artifacts-0.4.0-local.19/screenshots/40-full-example-modal.png)
-- [6 种材质截图目录](../official-host-review-artifacts-0.4.0-local.19/screenshots/)
-- [手机 390 项目卡片](../official-host-review-artifacts-0.4.0-local.19/screenshots/42-mobile-project-card.png)
-- [手机底部条紧凑](../official-host-review-artifacts-0.4.0-local.19/screenshots/23-mobile-dock-compact.png)
-- [手机底部条展开](../official-host-review-artifacts-0.4.0-local.19/screenshots/23-mobile-dock-expanded.png)
-- [手机底部条左贴边](../official-host-review-artifacts-0.4.0-local.19/screenshots/43-mobile-dock-docked-left.png)
-- [手机底部条右贴边](../official-host-review-artifacts-0.4.0-local.19/screenshots/44-mobile-dock-docked-right.png)
-- [白底选择器与“已复制”](../official-host-review-artifacts-0.4.0-local.19/screenshots/33-selector-copied.png)
-
-完整截图见 `official-host-review-artifacts-0.4.0-local.19/screenshots/`。
+| `python3 run_official_host_review.py`（隔离官方 SillyTavern 1.20.1 / 591f1eb，127.0.0.1:8769） | **374 项通过**，0 失败，`pageerror` / console error 为 0，manifest 读回 `0.4.0-local.20`，86 张截图 |
 
 ## 实测范围与边界
 
-截图和交互来自隔离官方 SillyTavern 1.20.1 宿主里的同源真实预览页面，不是自制聊天样例。本轮覆盖整套示例追加与生效、6 材质真实 computed style、选择器框复制与发到代码区、手机 390 卡片、底部条拖拽与左右贴边折叠、纯 CSS 工作台与导入落点；没有把酒馆全部面板逐页点遍，也不把 10,463 项目录当作已逐项实测。
+截图和交互来自隔离官方 SillyTavern 1.20.1 宿主里的同源真实预览页面，不是自制聊天样例。本轮覆盖全目录序号与搜索、层级说明弹窗、左栏 / 预览“问 AI”上下文、25 套模板逐套 computed style 与截图、左栏标题清理、`#customCSS` 哨兵、6 种材质和原有回归基线；没有把酒馆全部面板逐页点遍，也不把 10,463 项目录当作已逐项实测。
 
+- **序号稳定性：** 序号按当前目录顺序固定分配（整理项目在前、官方源码候选在后）。本版本内 `#123`、`#024` 等映射稳定；如果以后增删目录项，后续序号可能顺移，需要以插件当时显示的序号为准。
 - **预览实例边界：** 预览是同源独立实例，与主页面共享同一浏览器存储（账号、localStorage）；两边运行状态彼此独立，但在预览里做的原生操作（切换角色、发送消息等）会写入共享存储。
 - **预览 CSS 边界：** 预览 CSS 只在工作台打开期间临时注入，退出工作台连同预览页面一起移除；不会写入酒馆 `#customCSS`。由配方 / 属性生成的规则排在作品手写 CSS 前，手写规则可以覆盖前面的生成结果。
 - **AI 为本地模拟：** 官方宿主测试中的 AI 请求由 Playwright 拦截为本机模拟 Chat Completions 响应，测试密钥是本机假值，未调用外部模型，不能据此判断真实服务的连通性、输出质量或费用。
@@ -108,7 +128,8 @@
 - **复制与权限：** 优先使用 `navigator.clipboard`，在无权限或非安全上下文下回退到 `execCommand('copy')`；官方宿主实测在授予剪贴板权限的本地 Chromium 中逐字比对通过，未在实体手机浏览器上逐一验证。
 - **视口模拟：** 桌面 / 平板 / 手机均为隔离 Chromium 视口（手机为 390×844 + 触摸事件模拟），不是实体手机或第三方客户端实测。
 - **目录与卡片范围：** 147 张手写卡片与 9,880 个官方候选未逐个在真实酒馆页面点开核对；官方候选翻译来自英文词根与来源路径的静态推测，没把握的已标“推测：…”，并附来源文件与页面位置。
+- **模板与外部图源：** 25 套模板逐套在官方宿主预览验证了 computed style，但蝴蝶模板依赖公开图源 `https://pic1.imgdd.cc/i/034k370sI1139RSy7pLYma.png` 可访问；如果图源失效或换图，需要改模板注释里标出的那一行。九宫格模板使用内嵌 SVG 占位图，换图时需同步改 `border-image-slice`。
 
 ## 审阅包内容
 
-审阅 ZIP 包含完整源文件（含本说明与 README）、静态与行为测试、官方宿主回归脚本与 JSON 报告、6 材质实测 JSON、真实页面截图，以及测试中导出的 CSS 文件。原始材料在 `official-host-review-artifacts-0.4.0-local.19/`。
+审阅 ZIP 包含完整源文件（含本说明与 README）、静态与行为测试、官方宿主回归脚本与 JSON 报告、材质实测 JSON、真实页面截图与测试中导出的 CSS 文件。原始材料在 `official-host-review-artifacts-0.4.0-local.20/`。
