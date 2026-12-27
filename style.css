@@ -1578,3 +1578,46 @@
   .cue-ve-live-quick button, .cue-ve-live-quick .cue-ve-live-quick-toggle { min-height: 40px; }
   .cue-ve-live-quick-panel { flex-wrap: wrap; }
 }
+
+/* ---------- 新手卡片、模板库与聊天教学代码块 ---------- */
+.cue-ve-beginner-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.cue-ve-guess-badge { display: inline-block; padding: 0.05rem 0.35rem; margin-right: 0.25rem; color: #8a5a00; background: #fff3d6; border: 1px solid #f0d39a; border-radius: 999px; font-size: 0.62rem; font-weight: 700; vertical-align: middle; }
+.cue-ve-guess-line { margin: 0 0 0.4rem; padding: 0.4rem 0.5rem; color: #7a4f00; background: #fff8e7; border: 1px solid #f0d9a6; border-radius: 8px; font-size: 0.75rem; line-height: 1.5; }
+.cue-ve-info-where { margin: 0.25rem 0 0.35rem; color: #2d4259; font-size: 0.8rem; line-height: 1.6; overflow-wrap: anywhere; }
+.cue-ve-source-line { display: block; color: #6a778a; font-size: 0.62rem; line-height: 1.4; overflow-wrap: anywhere; }
+.cue-ve-info-modal .cue-ve-modal-body section { margin-bottom: 0.9rem; }
+.cue-ve-effect-list { display: grid; gap: 0.55rem; }
+.cue-ve-effect-item { display: grid; gap: 0.25rem; min-width: 0; padding: 0.55rem; background: #fbfcfe; border: 1px solid #dbe3ee; border-radius: 10px; }
+.cue-ve-effect-item h4 { margin: 0; color: #24384e; font-size: 0.82rem; }
+.cue-ve-effect-item p { margin: 0; color: #465a70; font-size: 0.74rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-effect-item .cue-ve-code-block { margin: 0.15rem 0; max-height: 220px; }
+.cue-ve-pitfalls { display: grid; gap: 0.3rem; margin: 0; padding-left: 1.15rem; color: #4a3a2a; font-size: 0.76rem; line-height: 1.55; }
+.cue-ve-pitfalls li::marker { color: #b45309; }
+.cue-ve-image-hint { margin: 0.35rem 0; padding: 0.4rem 0.5rem; color: #6b4a12; background: #fff8e7; border: 1px solid #f0d9a6; border-radius: 8px; font-size: 0.74rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-preview-where { margin: 0.2rem 0 0; color: #2c4a68; font-size: 0.73rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-info-image .cue-ve-code-block { margin: 0.35rem 0; max-height: 240px; }
+.cue-ve-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.6rem; }
+.cue-ve-template-card { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; padding: 0.6rem; background: #fbfcfe; border: 1px solid #dbe3ee; border-radius: 12px; }
+.cue-ve-template-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; }
+.cue-ve-template-card h3 { margin: 0; color: #22384f; font-size: 0.86rem; }
+.cue-ve-template-count { flex: none; color: #6b7a8e; font-size: 0.66rem; white-space: nowrap; }
+.cue-ve-template-card p { margin: 0; color: #43566d; font-size: 0.74rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cue-ve-template-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.cue-ve-template-tags span { padding: 0.05rem 0.35rem; color: #2c517a; background: #eaf3fd; border-radius: 999px; font-size: 0.63rem; }
+.cue-ve-template-code summary { display: flex; align-items: center; min-height: 32px; color: #2c517a; font-size: 0.72rem; font-weight: 700; cursor: pointer; }
+.cue-ve-template-code .cue-ve-code-block { max-height: 220px; margin: 0.3rem 0; }
+.cue-ve-template-card .cue-ve-modal-actions { margin-top: auto; }
+.cue-ve-chat-code { display: grid; gap: 0.35rem; margin-top: 0.4rem; padding: 0.45rem; background: #f5f9fe; border: 1px solid #d5e2f0; border-radius: 9px; }
+.cue-ve-chat-code > strong { color: #264a73; font-size: 0.72rem; }
+.cue-ve-chat-code .cue-ve-code-block { max-height: 260px; }
+.cue-ve-chat-code-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.cue-ve-chat-code-actions .cue-ve-button { min-height: 34px; padding: 0.3rem 0.5rem; font-size: 0.7rem; }
+@media (max-width: 760px) {
+  .cue-ve-template-grid { grid-template-columns: minmax(0, 1fr); }
+  .cue-ve-template-card .cue-ve-button, .cue-ve-effect-item .cue-ve-button, .cue-ve-chat-code-actions .cue-ve-button { min-height: 42px; }
+  .cue-ve-template-code summary { min-height: 40px; }
+  .cue-ve-template-code .cue-ve-code-block, .cue-ve-chat-code .cue-ve-code-block { max-height: 200px; }
+  .cue-ve-effect-item .cue-ve-modal-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .cue-ve-chat-code-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .cue-ve-info-modal .cue-ve-modal-actions { flex-wrap: wrap; }
+}

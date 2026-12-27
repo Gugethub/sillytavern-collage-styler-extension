@@ -1,6 +1,8 @@
 // 面向零基础玩家的美化知识库：教程章节、术语、材质/纹理/裁剪/质感预设、区域说明与本地类名检索。
 // 这里全部是纯数据和纯函数，不读写酒馆设置，也不执行任何外部代码。
 
+import { newbieCardForTarget, newbieCardForSelector, PROPERTY_GLOSSARY } from './newbie-cards.js';
+
 const clampNumber = (value, min, max, fallback) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
@@ -573,31 +575,80 @@ export const GUIDE_CHAPTERS = [
   },
   {
     id: 'images',
-    title: '4 · 图源、图床与裁剪：图片从哪来、怎么摆',
-    summary: '图源就是“用哪张图”。本地图片会上传进素材库；图床是专门存图片并给你一个 HTTPS 直链的网站，把直链贴进工作台就行。',
+    title: '4 · 图源与引图：图片从哪来、怎么放进 CSS',
+    summary: '零基础也能换图：先选图源（本地导入或 HTTPS 直链），再决定它铺满、居中还是平铺。下面每种写法都是完整 CSS，直接贴进「CSS / JS 代码」即可，换图只改注释里标着“换图”的那一行。',
     terms: [
-      { term: '图源', official: 'image source', plain: '一张图片：本地文件（PNG/WebP/JPG/GIF/AVIF）或一条 HTTPS 图片直链。', code: 'url("https://…/a.webp")' },
-      { term: '图床', official: 'image hosting', plain: '把图片上传后得到一个“直接打开就是图片”的网址。必须是 https 开头，浏览器能跨域读取，否则酒馆里可能不显示。', code: 'https://i.example.com/bg.webp' },
-      { term: '铺满裁切', official: 'background-size: cover', plain: '图按比例放大到盖满整个区域，多出来的边被裁掉。', code: 'background-size: cover;' },
-      { term: '完整显示', official: 'background-size: contain', plain: '图完整放进区域，可能留空。', code: 'background-size: contain;' },
-      { term: '焦点', official: 'background-position / object-position', plain: '被裁切时留下哪一部分。center 居中，top 靠上，也可以写 50% 20%。', code: 'background-position: center top;' },
-      { term: '裁切形状', official: 'clip-path / border-radius', plain: '把矩形裁成圆角、圆形或斜切角；clip-path 可做多边形，border-radius 可做圆角/胶囊/圆形。', code: 'clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);' },
-      { term: '图片填充', official: 'object-fit', plain: '当选择器本身是 <img> 图片时用它：cover 裁切铺满，contain 完整显示，fill 拉伸。', code: 'object-fit: cover; object-position: center;' },
+      { term: '本地图片导入', official: 'data:image 数据地址', plain: '在扩展里导入本地图片后，导出 CSS 时会自动把图片内嵌成 data:image/... 开头的长地址，换设备也能显示；不要手写电脑本地路径。', code: 'background-image: url("data:image/png;base64,...");' },
+      { term: '图床直链', official: 'https:// 图片直链', plain: '把图片传到能公开访问的图床，拿到“直接打开就是图片”的 https 地址；不要用 blob:、file:// 或电脑路径（C:\\...），换设备或刷新就失效。', code: 'background-image: url("https://i.example.com/bg.webp");' },
+      { term: 'CSS 引图写法', official: 'url()', plain: '地址放在 url("...") 的引号里；地址里有空格或括号时一定要加引号。', code: 'background-image: url("https://i.example.com/bg.webp");' },
+      { term: '铺满或完整显示', official: 'background-size: cover / contain / auto / 固定宽度', plain: 'cover 铺满不变形（可能裁边）；contain 完整显示（可能留空）；auto 按图片原尺寸；也可以写 320px auto 固定宽度。', code: 'background-size: cover;' },
+      { term: '图片位置', official: 'background-position', plain: 'center 居中，top 靠上，left bottom 左下，也可以写 50% 20% 或 12px 8px。', code: 'background-position: center;' },
+      { term: '平铺方式', official: 'background-repeat', plain: 'no-repeat 只放一张；repeat 铺满；repeat-x 只横向铺；repeat-y 只纵向铺。', code: 'background-repeat: no-repeat;' },
+      { term: '多层背景', official: '多层 background-image', plain: '用逗号把多层叠起来，写在最前面的在最上面。常用来“渐变蒙版 + 图片”或“纹理 + 图片”。', code: 'background-image: linear-gradient(rgba(0,0,0,.5), rgba(0,0,0,.5)), url("https://i.example.com/bg.webp");' },
+      { term: '伪元素装饰图', official: '::before / ::after', plain: '不用改 HTML 就能加一张装饰图；必须写 content: ""，再用 position:absolute 摆到角落，pointer-events:none 不挡点击。', code: '.mes_text::after { content: ""; background: url("https://i.example.com/corner.png") center/contain no-repeat; }' },
+      { term: '头像框', official: 'border-image / 叠加图片', plain: '用 border-image 把一张九宫格边框图当边框，或者在头像外层叠一张装饰图。', code: 'border-image: url("https://i.example.com/frame.png") 30 round;' },
+      { term: '压暗蒙版', official: 'linear-gradient 叠在图片上', plain: '在图片地址前面加一层半透明黑色渐变，字就不会被亮背景吃掉；0.3~0.55 最常用。', code: 'background-image: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("https://i.example.com/bg.webp");' },
+      { term: '透明度和混合', official: 'opacity / mix-blend-mode', plain: 'opacity 让整张图变透明；mix-blend-mode 让图片和底色叠色（multiply 压暗、screen 提亮、overlay 增强对比）。', code: 'opacity: 0.65; mix-blend-mode: multiply;' },
     ],
     steps: [
-      '在「配方与属性 → 图片图源」上传本地图，或粘贴 HTTPS 直链后点“添加直链并选用”。',
-      '在「配方与属性 → 裁剪」里选形状（圆形、胶囊、斜切角等）；图片的铺满/完整显示在图片图源里选。',
-      '整站背景图：选「主背景层」#bg1 或网页整体 body，再选背景图。',
-      '导出 CSS 时，本地图片会自动转成可携带的数据地址；在线图床保持原链接。',
+      '本地图：在扩展面板导入本地图片，导出 CSS 时自动内嵌成 data:image，换设备也能用。',
+      '网络图：找一个能公开访问的 https 图片直链（直接打开就是图片），不要用 blob: 或本地路径。',
+      '把下面任意一段完整代码复制到「CSS / JS 代码」；换图时只改注释里写着“换图”的那一行 url("...")。',
+      '改完看中央真实预览；背景类改 #bg1，气泡类改 .mes_text，头像类改 .avatar img。',
     ],
     examples: [
       {
-        title: '背景图 + 头像裁圆',
-        note: '背景用 background-*，<img> 图片用 object-fit / object-position。',
-        code: '#bg1 {\n  background-image: url("https://i.example.com/bg.webp");\n  background-size: cover;\n  background-position: center;\n  background-repeat: no-repeat;\n}\n\n.avatar img {\n  object-fit: cover;\n  object-position: center top;\n  border-radius: 50%;\n  border: 2px solid var(--theme-accent, #e8c27a);\n}',
+        title: '背景图铺满并压暗（最常用）',
+        note: '换图改第 3 行：把 url("...") 引号里的地址换成你的图片直链；第 3 行前面的 linear-gradient 是压暗蒙版。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.45)), url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-size: cover; /* 铺满整个背景层，不变形，多出的边会裁掉 */\n  background-position: center; /* 图片居中显示 */\n  background-repeat: no-repeat; /* 只放一张，不平铺 */\n}',
+      },
+      {
+        title: '背景图完整显示（contain）',
+        note: '换图改第 3 行 url；contain 会完整显示整张图，空出来的地方露出底色。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-size: contain; /* 完整显示整张图 */\n  background-position: center; /* 居中 */\n  background-repeat: no-repeat; /* 只放一张 */\n  background-color: #101018; /* 图没铺满时露出的底色 */\n}',
+      },
+      {
+        title: '固定宽度 + 平铺',
+        note: '换图改第 3 行 url；第 4 行 320px auto 是“宽 320px、高度按比例”，适合小图或纹理图。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: url("https://i.example.com/pattern.png"); /* 换图改这一行的 url */\n  background-size: 320px auto; /* 固定宽度 320px，高度自动按比例 */\n  background-position: center top; /* 从上方居中开始铺 */\n  background-repeat: repeat; /* 横向纵向都平铺 */\n}',
+      },
+      {
+        title: '只调背景位置',
+        note: '换图改第 3 行 url；改第 4 行 background-position 可以决定画面留下哪一部分。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-position: center 20%; /* 上下位置：20% 更靠上，50% 居中 */\n  background-size: cover; /* 铺满 */\n  background-repeat: no-repeat; /* 只放一张 */\n}',
+      },
+      {
+        title: '多层背景：纹理 + 渐变 + 图片',
+        note: '换图改第 3 行的 url；用逗号分层，越靠前越在上面。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0 2px, transparent 2px 10px), linear-gradient(rgba(8, 8, 16, 0.45), rgba(8, 8, 16, 0.45)), url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-size: auto, cover, cover; /* 每一层各自的尺寸 */\n  background-position: center, center, center; /* 每一层各自的位置 */\n  background-repeat: repeat, no-repeat, no-repeat; /* 每一层各自的平铺方式 */\n}',
+      },
+      {
+        title: '伪元素放装饰图（气泡右下角）',
+        note: '换图改第 10 行 url；装饰图建议用透明底 PNG/WebP，pointer-events:none 不会挡点击。',
+        code: '/* 作者：Gugethub */\n.mes_text {\n  position: relative; /* 给装饰图当定位参照 */\n  padding-right: 36px; /* 右边留空，别让装饰压住字 */\n}\n.mes_text::after {\n  content: ""; /* 伪元素必须写 content 才会显示 */\n  position: absolute; /* 相对气泡定位 */\n  right: 8px; /* 离右边 8px */\n  bottom: 8px; /* 离底部 8px */\n  width: 24px; /* 装饰图宽度 */\n  height: 24px; /* 装饰图高度 */\n  background: url("https://i.example.com/corner.png") center / contain no-repeat; /* 换图改这一行的 url */\n  pointer-events: none; /* 不挡点击 */\n}',
+      },
+      {
+        title: '头像框：border-image 九宫格边框',
+        note: '换图改第 4 行 border-image 的 url；边框图四周要留出可拉伸的边，30 是切边宽度，round 表示自动平铺。',
+        code: '/* 作者：Gugethub */\n.avatar img {\n  border: 6px solid transparent; /* 先留出边框厚度 */\n  border-image: url("https://i.example.com/frame.png") 30 round; /* 换图改这一行的 url */\n  border-radius: 50%; /* 想要圆头像再加这一行；九宫格边框本身是方形 */\n  object-fit: cover; /* 图片铺满不变形 */\n}',
+      },
+      {
+        title: '头像框：外层叠加装饰图',
+        note: '换图改第 9 行 url；外层用伪元素叠一张透明 PNG 头像框，不会挡住点头像。',
+        code: '/* 作者：Gugethub */\n.avatar {\n  position: relative; /* 给叠加头像框当定位参照 */\n}\n.avatar img {\n  border-radius: 50%; /* 头像裁圆 */\n  object-fit: cover; /* 铺满不变形 */\n}\n.avatar::after {\n  content: ""; /* 必须写 content */\n  position: absolute; /* 叠在头像上面 */\n  inset: -4px; /* 四周比头像大 4px */\n  background: url("https://i.example.com/avatar-frame.png") center / contain no-repeat; /* 换图改这一行的 url */\n  pointer-events: none; /* 不挡点击 */\n}',
+      },
+      {
+        title: '图片变暗：渐变蒙版叠在图上',
+        note: '换图改第 3 行 url；改第 3 行 rgba 的最后一个数字（0.45）就能调压暗程度。',
+        code: '/* 作者：Gugethub */\n.mes_text {\n  background-image: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.45)), url("https://i.example.com/texture.webp"); /* 换图改这一行的 url；0.45 是压暗程度 */\n  background-size: cover; /* 铺满气泡 */\n  background-position: center; /* 居中 */\n  color: #ffffff; /* 压暗后用白字更清楚 */\n}',
+      },
+      {
+        title: '图片透明度与混合模式',
+        note: '换图改第 3 行 url；opacity 让整张图变淡，mix-blend-mode 让图和底色叠色（multiply 压暗、screen 提亮）。',
+        code: '/* 作者：Gugethub */\n#bg1 {\n  background-image: url("https://i.example.com/bg.webp"); /* 换图改这一行的 url */\n  background-size: cover; /* 铺满 */\n  background-position: center; /* 居中 */\n  opacity: 0.65; /* 整张背景图 65% 不透明 */\n  mix-blend-mode: screen; /* 和底色叠色：screen 提亮，multiply 压暗 */\n}',
       },
     ],
-    refs: ['#bg1', 'body', '.avatar img', '.avatar'],
+    refs: ['#bg1', 'body', '.mes_text', '.avatar img', '.avatar'],
   },
   {
     id: 'material',
@@ -631,8 +682,36 @@ export const GUIDE_CHAPTERS = [
     ],
   },
   {
+    id: 'effects',
+    title: '6 · 效果教程：常见美化效果怎么算出来',
+    summary: '不用会创作：每种常见效果其实就几条属性。先看一句话原理，再把完整代码贴到「CSS / JS 代码」，按“在哪试”的区域看效果；每段都能单独用。',
+    terms: [
+      { term: '圆角', official: 'border-radius', plain: '原理：把矩形的四个角切成圆弧，数值越大越圆。在哪试：聊天气泡 .mes_text、输入栏 #send_form。', code: '.mes_text {\n  border-radius: 16px; /* 圆角 16px，越大越圆 */\n}' },
+      { term: '胶囊', official: 'border-radius: 999px', plain: '原理：把圆角设得比元素高度还大，两端就变成半圆。在哪试：输入栏 #send_form、快捷回复按钮 .qr--button。', code: '#send_form {\n  border-radius: 999px; /* 999px 就是胶囊圆角 */\n  padding: 6px 12px; /* 上下左右留一点空，胶囊才好看 */\n}' },
+      { term: '圆形头像', official: 'border-radius: 50% + object-fit', plain: '原理：把正方形头像的圆角设成 50% 变圆，再用 object-fit: cover 让图片铺满不变形。在哪试：消息头像 .avatar img。', code: '.avatar img {\n  border-radius: 50%; /* 裁成圆形 */\n  object-fit: cover; /* 铺满，不变形 */\n  border: 2px solid #e8c27a; /* 可选：金色描边 */\n}' },
+      { term: '毛玻璃', official: 'backdrop-filter + 半透明底 + 细边框', plain: '原理：半透明底色让背景透出来，backdrop-filter: blur() 把背后的画面模糊，再加一条细边框提亮边缘。在哪试：聊天气泡 .mes_text、抽屉 .drawer-content。', code: '.mes_text {\n  background: rgba(24, 24, 32, 0.55); /* 半透明底 */\n  backdrop-filter: blur(10px); /* 背后的内容模糊 */\n  -webkit-backdrop-filter: blur(10px); /* 兼容写法 */\n  border: 1px solid rgba(255, 255, 255, 0.18); /* 细边框 */\n}' },
+      { term: '渐变文字', official: 'background-clip: text', plain: '原理：先铺一层渐变背景，再把背景裁剪成文字的形状，文字本身设透明，就只剩渐变字。在哪试：消息名字 .ch_name、加粗字 .mes_text strong。', code: '.ch_name {\n  background: linear-gradient(90deg, #f4e3b2, #c9a45c); /* 金色渐变 */\n  -webkit-background-clip: text; /* 把渐变裁进文字里 */\n  background-clip: text; /* 标准写法 */\n  color: transparent; /* 文字本身透明 */\n}' },
+      { term: '发光描边', official: 'border + box-shadow', plain: '原理：一条细边框负责“描边”，再用 box-shadow 的外发光负责“亮起来”，两者颜色一致最自然。在哪试：聊天气泡 .mes_text、按钮 #send_but。', code: '.mes_text {\n  border: 1px solid rgba(232, 194, 122, 0.7); /* 描边 */\n  box-shadow: 0 0 14px rgba(232, 194, 122, 0.35); /* 外发光 */\n}' },
+      { term: '阴影层次', official: '多层 box-shadow', plain: '原理：用逗号叠两层阴影，近处小而深、远处大而淡，看起来就立体。在哪试：聊天气泡 .mes_text、弹窗 .popup。', code: '.mes_text {\n  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.3); /* 近处小阴影 + 远处大阴影 */\n}' },
+      { term: '材质：纸 / 金属 / 霓虹 / 玻璃', official: '渐变 + 纹理 + 边框 + 阴影', plain: '原理：材质不是一张图，而是底色、渐变高光、纹理、边框、阴影的组合；也可以在「配方与属性 → 材质面」直接选预设再调。在哪试：聊天气泡 .mes_text。', code: '.mes_text {\n  background-color: #f1e7d3; /* 纸张底色 */\n  background-image: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.035) 0 1px, transparent 1px 4px); /* 纸张纹理 */\n  border: 1px solid rgba(90, 70, 45, 0.25); /* 纸张边缘 */\n  border-radius: 8px; /* 小圆角 */\n  box-shadow: inset 0 0 30px rgba(90, 70, 45, 0.08); /* 内侧压暗，像旧纸 */\n}' },
+      { term: '渐变描边', official: 'background-clip: padding-box / border-box', plain: '原理：两层背景，一层给内容区、一层给边框区；外层是渐变，内层是底色，中间留出边框宽度。也能用 border-image 把一张九宫格边框图贴成描边。在哪试：聊天气泡 .mes_text、按钮 .qr--button。', code: '.mes_text {\n  border: 2px solid transparent; /* 先留出 2px 边框位置 */\n  background: linear-gradient(#181822, #181822) padding-box, linear-gradient(135deg, #f4e3b2, #8a6a2f) border-box; /* 内层底色 + 外层渐变边框 */\n  border-radius: 16px; /* 圆角 */\n}\n\n/* 另一种：用图片当描边（border-image） */\n.mes_text {\n  border: 10px solid transparent;\n  border-image: url("https://i.example.com/frame.png") 30 round; /* 换图改这一行：换成你的边框图直链 */\n}' },
+      { term: '纹理平铺', official: 'repeating-linear-gradient / data:image SVG', plain: '原理：用重复渐变或一小张 SVG 纹理图铺满背景，再用 background-size 控制纹理大小。在哪试：聊天气泡 .mes_text、顶栏 #top-bar。', code: '.mes_text {\n  background-color: #1a1a24; /* 底色 */\n  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 10px); /* 斜纹纹理 */\n  background-size: 100% 100%; /* 纹理铺满 */\n}' },
+      { term: '滚动条改细', official: '::-webkit-scrollbar', plain: '原理：浏览器允许单独给滚动条轨道和滑块上色、改宽度；Chrome / Edge / 手机 WebView 生效。在哪试：全局滚动条（聊天区、抽屉、世界书列表都能看到）。', code: '*::-webkit-scrollbar {\n  width: 6px; /* 滚动条宽度，越小越细 */\n  height: 6px; /* 横向滚动条高度 */\n}\n*::-webkit-scrollbar-thumb {\n  background: rgba(232, 194, 122, 0.55); /* 滑块颜色 */\n  border-radius: 999px; /* 滑块圆角 */\n}' },
+      { term: '隐藏某元素', official: 'display: none / visibility / opacity', plain: '原理：display:none 直接不占位置；visibility:hidden 占位置但看不见；opacity:0 透明但还能点。注意：别把发送、删除、关闭按钮藏没了。在哪试：时间戳 .timestamp、楼层编号 .mesIDDisplay。', code: '.timestamp {\n  display: none; /* 直接隐藏时间戳，不占位置 */\n}\n/* 想保留位置但看不见，用下面这行代替： */\n/* .timestamp { visibility: hidden; } */' },
+      { term: '改字体', official: 'font-family / @font-face', plain: '原理：font-family 选字体；@font-face 用 https 地址引入字体文件，再在 font-family 里使用。在哪试：整个页面 body 或聊天气泡 .mes_text。', code: '/* 方式一：直接换系统字体 */\nbody {\n  font-family: "Noto Serif SC", "Songti SC", serif; /* 换字体改这一行 */\n}\n\n/* 方式二：用图源/字体直链（字体文件要允许跨域访问） */\n@font-face {\n  font-family: "MyThemeFont"; /* 自己起的名字 */\n  src: url("https://i.example.com/font.woff2") format("woff2"); /* 换字体文件改这一行 */\n  font-display: swap; /* 字体没加载完先用系统字体 */\n}\n.mes_text {\n  font-family: "MyThemeFont", serif; /* 使用刚声明的字体 */\n}' },
+      { term: '布局微调', official: 'padding / margin / position / z-index', plain: '原理：padding 改内部留白，margin 改外面间距，position + transform 挪位置，z-index 决定谁在上面。在哪试：消息 .mes（间距）、气泡 .mes_text（内边距/层级）。', code: '.mes {\n  margin-bottom: 10px; /* 两条消息之间的距离 */\n}\n.mes_text {\n  padding: 12px 16px; /* 气泡内部留白：上下 12px，左右 16px */\n  position: relative; /* 配合 top/left 微调位置 */\n  top: -2px; /* 往上挪 2px */\n  z-index: 1; /* 层级，数字越大越靠上 */\n}' },
+    ],
+    examples: [
+      {
+        title: '不想自己调？直接用抄作业模板库',
+        note: '工作台里的「抄作业模板库」有 14 套现成效果（毛玻璃气泡、黑金顶栏、纸张手账、渐变文字、圆形发光头像等），套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
+        code: '/* 模板示例：毛玻璃气泡（作者：Gugethub） */\n.mes_text {\n  background: rgba(24, 24, 32, 0.55); /* 半透明深色底 */\n  backdrop-filter: blur(10px); /* 毛玻璃 */\n  border: 1px solid rgba(255, 255, 255, 0.18); /* 细白边 */\n  border-radius: 18px; /* 圆角 */\n  color: #f2eee6; /* 文字颜色 */\n}',
+      },
+    ],
+  },
+  {
     id: 'layout',
-    title: '6 · 边距、位置与层级：东西摆在哪',
+    title: '7 · 边距、位置与层级：东西摆在哪',
     summary: '留白用 padding / margin，挪位置用 position / transform，叠放用 z-index。新手最容易在这里把酒馆原本的布局弄乱，所以先小数值试。',
     terms: [
       { term: '内边距', official: 'padding', plain: '边框往里、内容往外的那圈空白。气泡里文字离边框远一点，就加 padding。', code: 'padding: 12px 16px;' },
@@ -657,7 +736,7 @@ export const GUIDE_CHAPTERS = [
   },
   {
     id: 'cascade',
-    title: '7 · 为什么改了不生效：优先级与 !important',
+    title: '8 · 为什么改了不生效：优先级与 !important',
     summary: '同一条规则被别的规则盖住，是新手最常遇到的坑。CSS 按“谁更具体、谁写得更晚、谁带 !important”决定赢家。',
     terms: [
       { term: '优先级', official: 'specificity', plain: '#id 比 .class 强，.class 比标签名（如 div）强；.mes .mes_text 比单独 .mes_text 强。', code: '.mes .mes_text  /* 比 .mes_text 更强 */' },
@@ -682,7 +761,7 @@ export const GUIDE_CHAPTERS = [
   },
   {
     id: 'full-example',
-    title: '8 · 一套完整参考：从 :root 到消息气泡',
+    title: '9 · 一套完整参考：从 :root 到消息气泡',
     summary: '把前面几章拼起来：全局变量存字体和主色，背景用图床直链，气泡用毛玻璃材质，头像裁圆，输入栏加一点纹理。可以整段复制到「CSS / JS 代码」里再改。',
     steps: [
       '整段复制后先粘贴到「CSS / JS 代码」，预览会立刻显示。',
@@ -700,7 +779,7 @@ export const GUIDE_CHAPTERS = [
   },
   {
     id: 'ai',
-    title: '9 · 怎么对 AI 许愿，它才会教你又改对',
+    title: '10 · 怎么对 AI 许愿，它才会教你又改对',
     summary: '把想法说成“区域 + 材质 + 颜色 + 图源 + 不要动的地方”，AI 会先读当前代码和真实页面，再给草稿和参考。不会的地方直接问它“教我怎么美化…”。',
     steps: [
       '说清楚区域：用大白话或类名都行，例如“聊天气泡 .mes_text”。',
@@ -725,7 +804,7 @@ export const GUIDE_CHAPTERS = [
   },
   {
     id: 'glossary',
-    title: '10 · 术语小词典（白话 ↔ 官方）',
+    title: '11 · 术语小词典（白话 ↔ 官方）',
     summary: '看到英文术语不用慌，点前面的词就能复制。',
     terms: [
       { term: '类名', official: 'class', plain: '页面元素的工种名，CSS 里写 .名字。' },
@@ -760,6 +839,11 @@ export function guideCheatSheet() {
     '裁剪：圆角卡片/胶囊/圆形/拱门/斜切角；图片铺满裁切 background-size:cover 或 object-fit:cover。',
     '质感：阴影(soft/lift/inner/glow/ring)、滤镜(filter)、背景模糊(backdrop-filter)。',
     '新手找类名：在真实预览里点选元素 → 面板显示类名 → 可把类名直接发到代码区；或按白话名搜目录。',
+    '引图三种来源：本地图片导入（导出内嵌 data:image）、图床 https 直链（公开可访问，不要 blob:/本地路径）、CSS 里 url("https://...")；换图只改那一行 url。',
+    '背景图四件套：background-image（图）、background-size（cover 铺满 / contain 完整 / 320px auto 固定宽）、background-position（center 居中）、background-repeat（no-repeat 一张）。',
+    '压暗蒙版：background-image: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("图片"); 渐变写前面当蒙版。',
+    '抄作业模板库：14 套现成效果，套用前能看代码，一键追加不覆盖已有代码，改完立刻看预览。',
+    '教学回答格式：先给完整可复制 CSS 模板（每行白话注释）→ 告诉换图改第几行 → 告诉去哪看效果；再看“效果教程”和“图源与引图”章。',
   ].join('\n');
 }
 
@@ -815,6 +899,7 @@ export const GROUP_NOTES = {
   '44 官方内置依赖 class/id 索引': { what: '酒馆内置依赖（第三方库）里的类名和编号。', how: '多见于日期选择器、弹窗等组件，先在预览里确认。' },
   '44 官方源码复合 CSS 规则': { what: '官方源码样式表里出现过的完整选择器组合。', how: '适合参考选择器怎么写，但可能只针对某个状态或子元素。' },
   '45 官方内置依赖复合规则': { what: '内置依赖样式表里的完整选择器组合。', how: '适合参考，先在预览里确认命中。' },
+  '46 手机与小屏适配': { what: '手机上才会出现的布局容器、菜单开关和展开状态。', how: '把预览切到“手机”尺寸再看效果；桌面端改这里通常看不到变化。' },
 };
 
 export function groupNote(group) {
@@ -875,13 +960,17 @@ export function describeTarget(target, { live } = {}) {
     else if (live.total > 0) liveNote = `当前真实预览里匹配到 ${live.total} 个元素，其中 ${live.visible} 个在可见区域。`;
     else liveNote = '当前真实预览里没有匹配到这个选择器——可能这个面板还没打开，或当前酒馆版本没有这个区域。';
   }
+  const card = newbieCardForTarget(target);
+  const plainWhat = card?.what || what;
   return {
     title: target.label,
     selector: target.selector,
     group,
     source,
     official,
-    what,
+    what: source === 'official-source' ? plainWhat : what,
+    plainWhat,
+    where: card?.where || '',
     how,
     example: exampleCss(target),
     liveNote,
@@ -889,6 +978,15 @@ export function describeTarget(target, { live } = {}) {
     tutorialId: source === 'official-source' ? 'selectors' : 'composition',
     canAdd: !!target.id,
     targetId: target.id || '',
+    guess: !!target.guess,
+    pageLocation: target.pageLocation || '',
+    sourceFiles: target.sourceFiles || [],
+    card,
+    effects: card?.effects || [],
+    pitfalls: card?.pitfalls || [],
+    imageLine: card?.imageLine || 0,
+    imageHint: card?.imageHint || '',
+    glossary: card?.glossary || [],
   };
 }
 
@@ -897,14 +995,20 @@ export function describeTarget(target, { live } = {}) {
 const SEARCH_SYNONYMS = {
   '聊天气泡': ['mes_text', 'mes_block'],
   '气泡': ['mes_text', 'mes_block'],
+  '消息正文': ['mes_text'],
+  '气泡正文': ['mes_text'],
   '消息': ['mes', 'mes_block', 'mes_text'],
   '头像': ['avatar'],
+  '头像图片': ['avatar img'],
   '顶栏': ['top-bar', 'top-settings-holder'],
   '顶部栏': ['top-bar', 'top-settings-holder'],
   '输入框': ['send_form', 'send_textarea'],
   '输入栏': ['send_form', 'send_textarea'],
   '输入区': ['send_form', 'send_textarea'],
-  '背景': ['bg1', 'body'],
+  '发送': ['send', 'send_but', 'send_form'],
+  '发送按钮': ['send_but'],
+  '背景': ['bg1', 'body', 'background'],
+  '背景图': ['bg1', 'background'],
   '字体': ['body', 'font'],
   '世界书': ['WorldInfo', 'world'],
   '角色卡': ['character'],
@@ -916,9 +1020,10 @@ const SEARCH_SYNONYMS = {
   '滚动条': ['scrollbar'],
   '预设': ['preset'],
   '提示词': ['prompt'],
-  '表情': ['expression'],
+  '表情': ['expression', 'emoji'],
   '标签': ['tag'],
-  '图片': ['img'],
+  '图片': ['img', 'image'],
+  '图': ['img', 'image', 'bg'],
   '加载': ['preloader'],
   '加载画面': ['preloader'],
   '主题': ['theme'],
@@ -926,9 +1031,31 @@ const SEARCH_SYNONYMS = {
   '扩展': ['extensions'],
   '群聊': ['group'],
   '人设': ['persona'],
+  '快捷回复': ['qr', 'quick-reply', 'quick reply'],
+  '小手机': ['mobile', 'phone'],
+  '手机': ['mobile', 'phone'],
+  '正则': ['regex'],
+  '记忆': ['memory'],
+  '向量': ['vector'],
+  '语音': ['tts', 'voice', 'audio'],
+  '生图': ['stable-diffusion', 'diffusion', 'sd'],
+  '思考': ['reasoning', 'think'],
+  '切换': ['swipe'],
+  '附件': ['attachment', 'file'],
+  '图标': ['icon'],
+  '面板': ['panel'],
+  '列表': ['list'],
+  '选择': ['select'],
+  '毛玻璃': ['backdrop-filter', 'glass'],
+  '阴影': ['shadow'],
+  '圆角': ['radius', 'rounded'],
+  '历史': ['history', 'chat'],
+  '欢迎': ['welcome'],
+  '登录': ['login'],
+  '输入': ['textarea', 'input'],
 };
 
-const STOP_WORDS = ['的', '类名', '选择器', '是什么', '什么', '怎么', '怎样', '如何', '美化', '请问', '一下', '我', '想', '要', '把', '改成', '换成', '帮我', '教', '吗', '呢', '？', '?', '。', '，', ',', '、'];
+const STOP_WORDS = ['的', '类名', '选择器', '是什么', '什么', '怎么', '怎样', '如何', '美化', '请问', '一下', '我', '想', '要', '把', '改成', '换成', '帮我', '教', '吗', '呢', '新手', '教程', '第一步', '不会', '完全不懂', '想学', '能不能', '可以', '这个', '那个', '？', '?', '。', '，', ',', '、'];
 
 function queryTokens(query) {
   let text = String(query || '').toLowerCase();
@@ -941,6 +1068,12 @@ function queryTokens(query) {
   return [...new Set([...tokens, ...expanded])].filter((item) => item.length >= 1).slice(0, 16);
 }
 
+const PRIMARY_SELECTORS = new Set([
+  '#chat .mes .mes_text', '.mes_text', '#chat .mes .mes_block', '.mes_block',
+  '.avatar', '#send_form', '#send_textarea', '#send_but', '#top-bar', '#bg1',
+  '.drawer', '.qr--button', '*::-webkit-scrollbar', '*::-webkit-scrollbar-thumb', '.mobile',
+]);
+
 export function searchTargets(targets, query, limit = 12) {
   const list = Array.isArray(targets) ? targets : [];
   const raw = String(query || '').trim().toLowerCase();
@@ -949,44 +1082,123 @@ export function searchTargets(targets, query, limit = 12) {
   const scored = [];
   for (const target of list) {
     const label = String(target.label || '').toLowerCase();
+    const plain = String(target.plain || '').toLowerCase();
     const group = String(target.group || '').toLowerCase();
     const selector = String(target.selector || '').toLowerCase();
-    const haystack = `${label} ${group} ${selector}`;
+    const pageLocation = String(target.pageLocation || '').toLowerCase();
+    const sourceFiles = (target.sourceFiles || []).join(' ').toLowerCase();
     let score = 0;
     if (label === raw || selector === raw) score += 120;
-    else if (label.includes(raw) || selector.includes(raw)) score += 60;
+    else if (label.includes(raw) || selector.includes(raw) || plain.includes(raw)) score += 60;
     for (const token of tokens) {
       if (token.length < 2 && !/^[.#]/.test(token)) continue;
-      if (label.includes(token)) score += 22;
-      if (selector.includes(token)) score += 16;
-      if (group.includes(token)) score += 5;
+      let tokenScore = 0;
+      if (label.includes(token)) tokenScore = Math.max(tokenScore, 22);
+      if (plain.includes(token)) tokenScore = Math.max(tokenScore, 18);
+      if (selector.includes(token)) tokenScore = Math.max(tokenScore, 16);
+      if (group.includes(token)) tokenScore = Math.max(tokenScore, 5);
+      if (sourceFiles.includes(token)) tokenScore = Math.max(tokenScore, 6);
+      if (pageLocation.includes(token)) tokenScore = Math.max(tokenScore, 4);
+      score += tokenScore;
     }
     if (!score) continue;
-    if (target.source === 'official-source') score -= 8;
+    if (label.startsWith(raw) || selector.startsWith(raw)) score += 8;
+    if (PRIMARY_SELECTORS.has(target.selector)) score += 20;
+    if (target.source === 'official-source') score -= 18;
+    else score += 10;
     if (/内置依赖/.test(group)) score -= 6;
+    score -= Math.min(12, Math.max(0, selector.length - 36) / 12);
     score += Math.min(6, String(target.label || '').length / 12);
     scored.push({ target, score });
   }
   scored.sort((left, right) => right.score - left.score || String(left.target.label).length - String(right.target.label).length);
-  return scored.slice(0, limit).map((item) => item.target);
+  const seen = new Set();
+  const picked = [];
+  for (const item of scored) {
+    const key = item.target.selector;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picked.push(item.target);
+    if (picked.length >= limit) break;
+  }
+  return picked;
+}
+
+function buildReference(target, why) {
+  return {
+    label: target.label,
+    selector: target.selector,
+    group: target.group,
+    targetId: target.id,
+    why: why || groupNote(target.group).how,
+  };
 }
 
 export function localTeachReply(prompt, targets, limit = 6) {
   const question = String(prompt || '').trim();
-  const matches = searchTargets(targets, question, limit);
+  const list = Array.isArray(targets) ? targets : [];
+  const maxRefs = Math.max(1, Math.min(Number(limit) || 6, 12));
+  const wantsBackground = /背景/.test(question) && /(图|图片|换|改|一张)/.test(question);
+  let matches = searchTargets(list, question, maxRefs);
+
+  if (wantsBackground) {
+    const bgTarget = list.find((target) => target.selector === '#bg1')
+      || list.find((target) => target.selector === 'body')
+      || matches[0];
+    if (bgTarget) {
+      const card = newbieCardForSelector('#bg1') || newbieCardForTarget(bgTarget);
+      const references = [buildReference(bgTarget, '聊天背景层：换聊天背景图改这里')];
+      return {
+        reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再一步步教你改：\n\n「${card.name}」${card.what}\n\n它在页面哪里：${card.where}\n\n换图：${card.imageHint}\n\n改完去哪看：中央真实预览会立刻变；聊天背景在消息和输入栏后面，也可以把预览切到“手机”尺寸看竖屏裁切。`,
+        steps: [
+          '先选图：本地图片在扩展面板导入图源（导出时会内嵌 data:image，换设备也能用）；网络图要 https 直链，直接打开就是图片，不要用 blob: 或本地路径。',
+          '把下面完整 CSS 复制到「CSS / JS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
+          `换图改第 ${card.imageLine} 行：${card.imageHint}`,
+          '想调暗一点：改第 3 行 linear-gradient 里 rgba(0, 0, 0, 0.45) 的最后一个数字（0.3~0.55 比较稳）。',
+          '看中央真实预览确认效果；满意后保留，不满意就删掉这段规则。',
+        ],
+        references,
+        code: card.css,
+        codeTitle: `「${card.name}」完整 CSS 模板（可直接复制，作者：Gugethub）`,
+        imageLine: card.imageLine,
+        imageHint: card.imageHint,
+        previewWhere: '中央真实预览（聊天消息和输入栏后面）；手机裁切可切到“手机”尺寸查看。',
+        template: card.css,
+        local: true,
+      };
+    }
+  }
+
   if (!matches.length) {
     return {
-      reply: `我在本地目录里没有找到和“${question}”直接对应的区域。可以换个更具体的词（例如“聊天气泡”“头像”“输入栏”“世界书”），或者打开「真实预览 → 点选当前页面区域」，直接在酒馆页面上点一下你想改的东西——点选后可以把类名直接发到代码区。`,
+      reply: `我在本地目录里没有找到和“${question}”直接对应的区域。可以换个更具体的词（例如“聊天气泡”“头像”“输入栏”“世界书”“聊天背景图”），或者打开「真实预览 → 点选当前页面区域」，直接在酒馆页面上点一下你想改的东西——点选后可以把类名直接发到代码区。`,
       steps: ['打开「真实预览」，点「点选当前页面区域」。', '点一下你想改的地方，面板会显示它的类名。', '点「类名发到代码区」，选择器会直接写进 CSS。'],
       references: [],
     };
   }
+
   const top = matches[0];
   const note = groupNote(top.group);
+  const card = newbieCardForTarget(top);
+  const previewWhere = '中央真实预览（改完立刻变）；面板类区域先在预览里打开对应面板，也可以切到“手机”尺寸检查有没有溢出。';
+  const references = matches.slice(0, maxRefs).map((target) => buildReference(target, target.selector === top.selector ? `最接近你想改的区域：${card?.what || note.what}` : undefined));
   return {
-    reply: `我在本地目录里找到 ${matches.length} 个可能对应的位置，最接近的是「${top.label}」，类名是 ${top.selector}（${top.group}）。\n\n怎么确认：打开「真实预览」→「点选当前页面区域」→ 点一下你想改的地方；如果面板显示的类名和这里一致，就是它。\n\n${note.what} 确认后点参考里的「发到代码区」，会直接把选择器写进 CSS 编辑框。`,
-    steps: ['先只改 background-color 或 border，看预览有没有反应。', '确认位置后，再到「配方与属性」里加材质面、纹理、裁剪和边距。', '只改你想改的地方，其它区域和 :root 变量不要动。'],
-    references: matches.map((target) => ({ label: target.label, selector: target.selector, group: target.group, targetId: target.id, why: groupNote(target.group).how })),
+    reply: `先给你一套能直接用的模板（完整 CSS 在下面，每行都有白话注释），再告诉你怎么改：\n\n最接近的是「${top.label}」，类名 ${top.selector}（${top.group}）。${card?.what || note.what}\n\n它在页面哪里：${card?.where || note.how}\n\n换图：${card?.imageHint || '这张卡片默认没有图片，想加图就在规则里加一行 background-image: url("https://你的图片直链");'} \n\n改完去哪看：${previewWhere}`,
+    steps: [
+      '把下面完整 CSS 复制到「CSS / JS 代码」页，或直接点“追加到代码区”；原有代码不会被覆盖。',
+      `换图改第 ${card?.imageLine || 3} 行：${card?.imageHint || '把 url("...") 里的地址换成你的图片直链'}。`,
+      '先改一个值（颜色、圆角、透明度）看一次预览，确认找对了位置再继续。',
+      '确认后可以到「配方与属性」继续加材质面、纹理、裁剪和边距；其他区域和 :root 变量不要动。',
+      note.how,
+    ],
+    references,
+    code: card?.css || exampleCss(top),
+    codeTitle: `「${top.label}」完整 CSS 模板（可直接复制，作者：Gugethub）`,
+    imageLine: card?.imageLine || 0,
+    imageHint: card?.imageHint || '',
+    previewWhere,
+    template: card?.css || exampleCss(top),
+    local: true,
   };
 }
 

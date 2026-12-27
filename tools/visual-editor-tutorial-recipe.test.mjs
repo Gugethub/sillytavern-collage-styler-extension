@@ -11,7 +11,7 @@ const { TARGETS } = await import('../targets.js');
 
 test('guide chapters cover the full beginner path with plain-language terms and copyable examples', () => {
   const ids = guide.GUIDE_CHAPTERS.map((chapter) => chapter.id);
-  assert.deepEqual(ids, ['composition', 'selectors', 'root-vars', 'images', 'material', 'layout', 'cascade', 'full-example', 'ai', 'glossary']);
+  assert.deepEqual(ids, ['composition', 'selectors', 'root-vars', 'images', 'material', 'effects', 'layout', 'cascade', 'full-example', 'ai', 'glossary']);
   for (const chapter of guide.GUIDE_CHAPTERS) {
     assert.ok(chapter.title && chapter.title.length > 2, `chapter ${chapter.id} needs a title`);
     assert.ok(chapter.summary && chapter.summary.length > 10, `chapter ${chapter.id} needs a summary`);
@@ -280,8 +280,8 @@ test('AI wish chat teaches beginners with steps and reference selectors, and ans
   assert.match(editor, /data-ve-action="open-guide" data-ve-chapter="composition">打开新手教程（不懂类名从这里开始）<\/button>/);
   assert.match(editor, /const linkedReferences = \(draft\.references \|\| \[\]\)\.map\(\(ref\) => \{/);
   assert.match(editor, /const target = findTargetBySelectorOrLabel\(ref\.selector\);/);
-  assert.match(editor, /chatTurns\.push\(\{ role: 'assistant', text: draft\.reply, steps: draft\.steps \|\| \[\], references: linkedReferences \}\)/);
-  assert.match(editor, /chatTurns\.push\(\{ role: 'assistant', text: local\.reply, steps: local\.steps, references: local\.references, local: true \}\)/);
+  assert.match(editor, /chatTurns\.push\(\{ role: 'assistant', text: draft\.reply, steps: draft\.steps \|\| \[\], references: linkedReferences, template: draft\.template \|\| ''/);
+  assert.match(editor, /chatTurns\.push\(\{ role: 'assistant', text: local\.reply, steps: local\.steps, references: local\.references, local: true, code: local\.code \|\| ''/);
   assert.match(editor, /WISH_EXAMPLES = \[/);
   assert.ok(!/Tavo/.test(editor) && !/Tavo/.test(preview) && !/Tavo/.test(styles));
 });

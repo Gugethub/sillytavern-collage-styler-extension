@@ -399,7 +399,7 @@ export const TARGETS = [
   {
     "group": "08 输入栏和底部菜单",
     "selector": "#send_form",
-    "label": "发送表单",
+    "label": "输入栏整条表单（输入框 + 左右按钮）",
     "id": "target-067"
   },
   {
@@ -3449,5 +3449,53 @@ export const TARGETS = [
     "selector": ".avatar img",
     "label": "通用头像容器内的图片",
     "id": "target-575"
+  },
+  {
+    "group": "28 分页 下拉菜单 提示和滚动条",
+    "selector": "*::-webkit-scrollbar",
+    "label": "所有滚动条轨道（宽度、背景）",
+    "id": "target-576"
+  },
+  {
+    "group": "28 分页 下拉菜单 提示和滚动条",
+    "selector": "*::-webkit-scrollbar-thumb",
+    "label": "所有滚动条滑块（颜色、圆角）",
+    "id": "target-577"
+  },
+  {
+    "group": "34 快捷回复内部",
+    "selector": ".qr--button",
+    "label": "快捷回复按钮（聊天里那排快捷按钮）",
+    "id": "target-578"
+  },
+  {
+    "group": "34 快捷回复内部",
+    "selector": ".qr--buttons",
+    "label": "快捷回复按钮组（包住一排按钮的容器）",
+    "id": "target-579"
+  },
+  {
+    "group": "34 快捷回复内部",
+    "selector": ".qr--button-label",
+    "label": "快捷回复按钮上的文字",
+    "id": "target-580"
+  },
+  {
+    "group": "46 手机与小屏适配",
+    "selector": ".mobile",
+    "label": "手机小屏布局时的页面容器",
+    "id": "target-581"
+  },
+  {
+    "group": "46 手机与小屏适配",
+    "selector": ".mobile-only-menu-toggle",
+    "label": "手机上才出现的菜单开关按钮",
+    "id": "target-582"
+  },
+  {
+    "group": "46 手机与小屏适配",
+    "selector": ".mobile-menu-open",
+    "label": "手机菜单展开时的页面状态",
+    "id": "target-583"
   }
 ];

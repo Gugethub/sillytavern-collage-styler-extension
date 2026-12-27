@@ -9,8 +9,8 @@ const preview = read('site-preview.js');
 const styles = read('style.css');
 const manifest = JSON.parse(read('manifest.json'));
 
-test('version is 0.4.0-local.16', () => {
-  assert.equal(manifest.version, '0.4.0-local.16');
+test('version is 0.4.0-local.17', () => {
+  assert.equal(manifest.version, '0.4.0-local.17');
 });
 
 test('main editor is code-first and contains no fabricated iframe preview flow', () => {
